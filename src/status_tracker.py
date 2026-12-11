@@ -96,6 +96,7 @@ class StatusTracker:
                     action_link=action_link,
                     force_update=force_update,
                     thread_id=thread_id,
+                    detection_reason=detection_reason,
                 )
 
         # ─── STANDARD LOGIC (unchanged) ──────────────────────────────────
@@ -105,7 +106,8 @@ class StatusTracker:
         if existing:
             row_index, app = existing
             success, reason = self._handle_update(
-                row_index, app, status, email_date, email_subject, company, role, action_link, force_update, thread_id=thread_id
+                row_index, app, status, email_date, email_subject, company, role, action_link, force_update, thread_id=thread_id,
+                detection_reason=detection_reason,
             )
             # Register thread ID mapping for successful updates
             if success and thread_id and self.thread_store:
@@ -132,16 +134,15 @@ class StatusTracker:
                 detection_reason=detection_reason,
                 action_link=action_link,
                 thread_id=thread_id,
+                timeline=timeline_str,
             )
             if added:
-                # Register thread ID for the new application
+                # Register thread ID for the new application.
+                # DBClient reports "Added <company> - <role> at ID <n>".
                 if thread_id and self.thread_store:
-                    # Parse the row number from the reason string
                     try:
-                        row_num = int(reason.split("row ")[1])
+                        row_num = int(reason.rsplit("ID ", 1)[1])
                         self.thread_store.register(thread_id, company, role, row_num)
-                        # We also need to add the initial timeline via update since add doesn't support the kwarg yet
-                        self.sheets.update_application(row_num, status, datetime.now().strftime("%Y-%m-%d %H:%M"), timeline=timeline_str)
                     except (IndexError, ValueError):
                         pass
                 return True, "Created new application"
@@ -158,7 +159,8 @@ class StatusTracker:
         new_role: str = None,
         action_link: str = "",
         force_update: bool = False,
-        thread_id: str = ""
+        thread_id: str = "",
+        detection_reason: str = None,
     ) -> tuple[bool, str]:
 
 
@@ -269,6 +271,7 @@ class StatusTracker:
                 role=updated_role,
                 action_link=action_link,
                 thread_id=thread_id,
+                detection_reason=detection_reason or None,
                 timeline=timeline_str
             )
             return success, "Marked as Rejected"
@@ -284,6 +287,7 @@ class StatusTracker:
                 role=updated_role,
                 action_link=action_link,
                 thread_id=thread_id,
+                detection_reason=detection_reason or None,
                 interview_round=interview_round if interview_round else None,
                 timeline=timeline_str
             )
@@ -304,6 +308,7 @@ class StatusTracker:
                 role=updated_role,
                 action_link=action_link,
                 thread_id=thread_id,
+                detection_reason=detection_reason or None,
                 interview_round=interview_round if new_status == "Interview" else None,
                 timeline=timeline_str
             )
