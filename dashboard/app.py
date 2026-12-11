@@ -4,13 +4,15 @@ Run with: python -m dashboard.app
 Or: python dashboard/app.py
 """
 
+import hmac
+import os
 import sys
 from pathlib import Path
 
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, Response, render_template, jsonify, request
 from src.db_client import DBClient
 from src.junk_filter import JunkFilter
 from src.status_tracker import StatusTracker
@@ -24,6 +26,18 @@ app = Flask(
     static_folder=str(Path(__file__).parent / "static"),
     static_url_path="/static"
 )
+
+
+@app.before_request
+def require_password():
+    """HTTP Basic auth on every route when DASHBOARD_PASSWORD is set (any username)."""
+    password = os.environ.get("DASHBOARD_PASSWORD")
+    if not password:
+        return None
+    auth = request.authorization
+    if auth and hmac.compare_digest(auth.password or "", password):
+        return None
+    return Response("Login required", 401, {"WWW-Authenticate": 'Basic realm="Application Tracker"'})
 
 # Initialize clients once
 db = None
