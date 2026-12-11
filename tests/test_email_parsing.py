@@ -211,3 +211,42 @@ def test_ai_role_fallback_reuses_single_phrase_classifier():
     first = c._phrases
     assert c._extract_role_from_body("Thank you for applying for the ML Intern role.", "") == "ML Intern"
     assert c._phrases is first
+
+
+# ─── Offer detection (LEC AI offer was never marked Offer) ───────────────────
+
+LEC_OFFER = {
+    "from": "LEC AI <talent@lecai.ai>", "sender_email": "talent@lecai.ai",
+    "subject": "Your offer, AI Engineering Intern at LEC AI",
+    "snippet": "", "thread_id": "thread-lec-offer",
+    "body": "Hi Akhileshwar, Great news. We would like to offer you the AI Engineering Intern "
+            "role at LEC AI. The team really enjoyed meeting you. To get your contract ready, "
+            "could you send us your full legal name and earliest start date? Welcome aboard.",
+}
+
+
+def test_phrase_classifier_detects_offer_email():
+    assert PhraseClassifier().classify(LEC_OFFER).status == "Offer"
+
+
+def test_rejection_with_offer_wording_stays_rejected():
+    email = {**LEC_OFFER, "subject": "Update", "body": "Unfortunately we are unable to offer you the role."}
+    assert PhraseClassifier().classify(email).status == "Rejected"
+
+
+def test_offer_upgrades_existing_interview_row(tracker):
+    tracker, db = tracker
+    _process(tracker, "LEC AI", "AI Engineering Intern", "Interview",
+             "Congratulations, you completed the interview process", "...", "thread-lec-int",
+             "Score=1, matched: congratulations", sender="talent@lecai.ai")
+    _process(tracker, "LEC AI", "AI Engineering Intern", "Offer",
+             LEC_OFFER["subject"], LEC_OFFER["body"], "thread-lec-offer",
+             "Score=1, matched: would like to offer you", sender="talent@lecai.ai")
+    assert _row(db, "LEC AI")["status"] == "Offer"
+
+
+def test_junk_filter_keeps_offer_without_congratulations():
+    from src.gmail_client import GmailClient
+    keep, _ = GmailClient._check_email(None, "talent@lecai.ai", "Your offer, AI Engineering Intern at LEC AI",
+                                       "We would like to offer you the role.", "t-1")
+    assert keep

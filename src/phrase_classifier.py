@@ -14,6 +14,10 @@ class PhraseClassifier:
             r'\b(thank you for your interest.*but|we regret to inform|after careful consideration)\b',
             r'\b(position has been filled|decided not to proceed|unable to offer)\b'
         ],
+        'Offer': [
+            r"\b(would like to offer you|we'd like to offer you|pleased to offer you|delighted to offer you|extend (?:you )?an offer)\b",
+            r'\b(offer letter|offer of employment|job offer|your offer)\b',
+        ],
         'Interview': [
             r'\b(interview|schedule a call|available times|calendar invite|zoom|google meet|teams meeting)\b',
             r'\b(meet with|speak with|chat with).*?(interviewer|hiring manager|team)\b',
@@ -64,7 +68,7 @@ class PhraseClassifier:
         confidence = 0.5
         reasoning = "Default status"
 
-        # Check in order of priority: Rejected > Interview > Assessment > Applied
+        # Check in order of priority: Rejected > Offer > Interview > Assessment > Applied
         # (Offer is implicitly Interview or separate, but for now we stick to these 4 statuses)
         
         detected_status = None
@@ -77,7 +81,15 @@ class PhraseClassifier:
                 matched_pattern = pattern
                 break
         
-        # 2. Interview (if not rejected)
+        # 2. Offer (before Interview: offer emails often mention the interview)
+        if not detected_status:
+            for pattern in self.STATUS_RULES['Offer']:
+                if re.search(pattern, text):
+                    detected_status = "Offer"
+                    matched_pattern = pattern
+                    break
+
+        # 3. Interview (if not rejected/offer)
         if not detected_status:
            # Interview requires stronger signals or multiple signals
            interview_signals = sum(1 for p in self.STATUS_RULES['Interview'] if re.search(p, text))

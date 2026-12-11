@@ -171,6 +171,9 @@ POSITIVE_PHRASES = [
     "offer of employment",
     "job offer",
     "extend an offer",
+    "would like to offer you",
+    "offer letter",
+    "your offer",
 
     # Generic updates (often used for both rejections and next steps)
     "application update",
