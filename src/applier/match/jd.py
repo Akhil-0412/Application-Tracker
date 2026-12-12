@@ -14,7 +14,31 @@ SYSTEM = """JD_PARSE. Split a job description into requirements. Return JSON:
 must_haves = explicitly required (essential, must, required). nice_to_haves = desirable/bonus/preferred.
 Each item is one short atomic skill or qualification, max 12 words. Do not invent requirements. Hints from regex are given."""
 
-YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:(?:to|-|–)\s*\d+\s*)?years?(?:['’]s)?\s+(?:of\s+)?(?:\w+\s+){0,4}?(?:experience|exp)", re.I)
+# "N years" counts only when tied to an experience requirement; lower bound of ranges ("3-5 years" -> 3).
+YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:(?:to|-|–)\s*\d+\s*)?years?(?:['’]s?)?(?!\w)", re.I)
+YEARS_EXP = re.compile(r"\s*(?:of\s+)?(?:(?:relevant|commercial|professional|industry|hands-on|practical|proven|working|prior)\s+){0,3}(?:experience|exp)\b", re.I)
+YEARS_MIN = re.compile(r"(?:minimum|min\.?|at least)\s+(?:of\s+)?$", re.I)
+YEARS_BOILER = re.compile(r"(?:over|more than|nearly|almost|for|around|some)\s+$", re.I)  # "for over 20 years ..." is about the company
+COMPANY_SENT = re.compile(r"\b(we|our|we've|we're|founded|established|since)\b", re.I)
+YOU_SENT = re.compile(r"\b(you|candidate|looking for|seeking|require[sd]?|must|essential)\b", re.I)
+
+
+def years_required(text: str) -> float | None:
+    found = []
+    for sent in re.split(r"[.\n;!?]+", text):
+        for m in YEARS.finditer(sent):
+            before = sent[:m.start()]
+            if YEARS_BOILER.search(before):
+                continue
+            minimum = YEARS_MIN.search(before)
+            if not (minimum or YEARS_EXP.match(sent, m.end())):
+                continue
+            if COMPANY_SENT.search(sent) and not YOU_SENT.search(sent) and not minimum:
+                continue  # "we have 20 years of experience in fintech"
+            found.append(float(m.group(1)))
+    return min(found) if found else None
+
+
 SALARY = re.compile(r"£\s?\d[\d,]*(?:\.\d+)?\s?[kK]?(?:\s?(?:-|–|to)\s?£?\s?\d[\d,]*\s?[kK]?)?", re.I)
 NO_SPONSOR = re.compile(r"(no|not|unable to|cannot|can't|won't|do not|does not|don't)\W+(?:\w+\W+){0,3}?(sponsor|visa)|without (?:the need for )?(?:visa )?sponsorship|sponsorship\W+(?:\w+\W+){0,3}?(?:not|un)\w*", re.I)
 SPONSOR = re.compile(r"(visa sponsorship (?:is )?(?:available|provided|offered)|we (?:can|will|do) sponsor|sponsorship (?:is )?(?:available|offered|provided))", re.I)
@@ -22,14 +46,13 @@ SENIORITY = {"intern", "graduate", "junior", "associate", "mid", "senior"}
 
 
 def regex_pass(text: str) -> dict:
-    years = [float(m.group(1)) for m in YEARS.finditer(text)]
     sal = SALARY.search(text)
     spons = "unknown"
     if SPONSOR.search(text) and not re.search(r"(no|not|unable)\W+(?:\w+\W+){0,3}?sponsor", text, re.I):
         spons = "offered"
     elif NO_SPONSOR.search(text):
         spons = "not_offered"
-    return {"years_required": min(years) if years else None,
+    return {"years_required": years_required(text),
             "salary": sal.group(0).strip() if sal else None, "sponsorship": spons}
 
 

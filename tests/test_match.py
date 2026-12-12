@@ -75,7 +75,7 @@ def test_parse_resumes_cached_by_hash(env):
     assert CALLS.count("RESUME_PARSE") == 2
     p = _profiles()
     assert CALLS.count("RESUME_PARSE") == 2 and set(p) == {"ml_engineer", "data_scientist"}
-    assert "Priya" in p["ml_engineer"].raw_text
+    assert "Priya" not in p["ml_engineer"].raw_text  # scrubbed text only is stored
     # PII never reaches the LLM prompt
     assert env.execute("SELECT count(*) FROM resumes").fetchone()[0] == 2
 
@@ -93,6 +93,14 @@ def test_regex_pass():
     assert regex_pass("Visa sponsorship is available")["sponsorship"] == "offered"
     assert regex_pass("£45k-£55k")["salary"].startswith("£45k")
     assert regex_pass("Great team")["sponsorship"] == "unknown"
+
+
+def test_years_only_from_experience_requirements():
+    from src.applier.match.jd import years_required as y
+    assert y("3-5 years' experience in Python") == 3
+    assert y("At least 4 years in a similar role") == 4
+    assert y("With over 20 years in fintech, we build tools") is None
+    assert y("We have 20 years of experience in fintech. You need 2+ years of experience with ML") == 2
 
 
 def _jd(must, nice, **kw):

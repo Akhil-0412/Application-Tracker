@@ -4,7 +4,7 @@ import json
 import re
 
 from ..models import Evidence, JDProfile, MatchResult, ResumeProfile
-from .text import ask_json, quote_ok, scrub
+from .text import ask_json, quote_ok
 
 SYSTEM = """JUDGE. You are a strict, honest recruiter checking a resume against numbered requirements.
 For EACH requirement id return an item. met=true ONLY if the resume text itself shows it; then "quote" MUST be copied
@@ -34,7 +34,7 @@ def _ratio(items: list[Evidence]) -> float:
 
 def run_judge(jd: JDProfile, resume: ResumeProfile, exclude=()) -> tuple[dict, str]:
     reqs = [f"M{i+1}: {r}" for i, r in enumerate(jd.must_haves)] + [f"N{i+1}: {r}" for i, r in enumerate(jd.nice_to_haves)]
-    user = "REQUIREMENTS:\n" + "\n".join(reqs) + "\n\nRESUME:\n" + scrub(resume.raw_text)
+    user = "REQUIREMENTS:\n" + "\n".join(reqs) + "\n\nRESUME:\n" + resume.raw_text  # already scrubbed at parse time
     return ask_json([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], exclude=exclude)
 
 

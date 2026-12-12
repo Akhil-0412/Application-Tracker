@@ -40,7 +40,7 @@ class ResumeProfile(BaseModel):
     experience: list[dict]                   # {title, company, start, end, bullets[]}
     projects: list[dict]
     education: list[dict]
-    raw_text: str
+    raw_text: str                            # SCRUBBED text (no name/contact); the original file stays on disk
 
 
 class Evidence(BaseModel):
@@ -75,3 +75,16 @@ class FormQuestion(BaseModel):
     source: Literal["profile", "memory", "llm", "default"] = "default"
     confidence: float = 0.0
     needs_review: bool = True
+
+
+def answer_keys(items: list[dict]) -> list[str]:
+    """Key each question for the answers dict: its label, or "label [p<page>#<n>]" when the label repeats.
+    Used by the applier (submit) and the dashboard, so both sides agree."""
+    total = {}
+    for q in items:
+        total[q["label"]] = total.get(q["label"], 0) + 1
+    seen, keys = {}, []
+    for q in items:
+        seen[q["label"]] = seen.get(q["label"], 0) + 1
+        keys.append(q["label"] if total[q["label"]] == 1 else f"{q['label']} [p{q['page']}#{seen[q['label']]}]")
+    return keys

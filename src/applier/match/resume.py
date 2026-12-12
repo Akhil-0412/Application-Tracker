@@ -21,10 +21,10 @@ def parse_resume(path: Path, conn) -> ResumeProfile:
         data = json.loads(row[0])
         if data.get("sha256") == digest:
             return ResumeProfile(**data)
-    raw = extract_text(path)
-    parsed, _ = ask_json([{"role": "system", "content": SYSTEM}, {"role": "user", "content": scrub(raw)}])
+    clean = scrub(extract_text(path))  # only scrubbed text is ever stored (the DB may be remote)
+    parsed, _ = ask_json([{"role": "system", "content": SYSTEM}, {"role": "user", "content": clean}])
     profile = ResumeProfile(
-        resume_id=path.stem, file_path=str(path), raw_text=raw,
+        resume_id=path.stem, file_path=str(path), raw_text=clean,
         skills=[str(s) for s in parsed.get("skills", [])],
         experience=parsed.get("experience", []), projects=parsed.get("projects", []),
         education=parsed.get("education", []))
