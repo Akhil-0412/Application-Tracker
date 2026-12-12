@@ -41,5 +41,14 @@ def chat(messages: list[dict], tier: str = "fast", json_mode: bool = False,
 
 
 def chat_json(messages: list[dict], tier: str = "fast", exclude: tuple[str, ...] = ()) -> tuple[dict, str]:
-    text, name = chat(messages, tier=tier, json_mode=True, exclude=exclude)
-    return json.loads(text), name
+    """Like chat(), but invalid/truncated/non-object JSON counts as a provider failure: try the next provider."""
+    skipped = tuple(exclude)
+    while True:
+        text, name = chat(messages, tier=tier, json_mode=True, exclude=skipped)  # raises when none are left
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict):
+                return data, name
+        except ValueError:
+            pass
+        skipped += (name,)

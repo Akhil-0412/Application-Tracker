@@ -70,19 +70,5 @@ def quote_ok(quote: str, raw_text: str) -> bool:
 
 
 def ask_json(messages, exclude=()):
-    """chat_json, but if a provider returns truncated/invalid JSON, retry on the next provider."""
-    import json
     from .. import llm
-    skipped = tuple(exclude)
-    while True:
-        try:
-            res = llm.chat_json(messages, tier="smart", exclude=skipped)
-            if not isinstance(res[0], dict):
-                raise json.JSONDecodeError("not an object", "", 0)
-            return res
-        except json.JSONDecodeError:
-            # chat_json hides which provider failed; probe order is fixed, so exclude by retrying with growing list
-            nxt = next((n for n in ("gemini", "tokenrouter", "groq") if n not in skipped), None)
-            if nxt is None or len(skipped) >= 2:
-                raise
-            skipped += (nxt,)
+    return llm.chat_json(messages, tier="smart", exclude=exclude)
