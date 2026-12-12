@@ -16,16 +16,16 @@ Each item is one short atomic skill or qualification, max 12 words. Do not inven
 
 # "N years" counts only when tied to an experience requirement; lower bound of ranges ("3-5 years" -> 3).
 YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:(?:to|-|–)\s*\d+\s*)?years?(?:['’]s?)?(?!\w)", re.I)
-YEARS_EXP = re.compile(r"\s*(?:of\s+)?(?:(?:relevant|commercial|professional|industry|hands-on|practical|proven|working|prior)\s+){0,3}(?:experience|exp)\b", re.I)
+YEARS_EXP = re.compile(r"\s*(?:of\s+)?(?:\w+\s+){0,4}?(?:experience|exp)\b", re.I)
 YEARS_MIN = re.compile(r"(?:minimum|min\.?|at least)\s+(?:of\s+)?$", re.I)
-YEARS_BOILER = re.compile(r"(?:over|more than|nearly|almost|for|around|some)\s+$", re.I)  # "for over 20 years ..." is about the company
+YEARS_BOILER = re.compile(r"(?:for|nearly|almost|around|some)\s+$", re.I)  # "for over 20 years ..." is about the company
 COMPANY_SENT = re.compile(r"\b(we|our|we've|we're|founded|established|since)\b", re.I)
-YOU_SENT = re.compile(r"\b(you|candidate|looking for|seeking|require[sd]?|must|essential)\b", re.I)
+YOU_SENT = re.compile(r"\b(you|candidate|looking for|seeking|require[sd]?|must|essential|need|expect|want)\b", re.I)
 
 
 def years_required(text: str) -> float | None:
     found = []
-    for sent in re.split(r"[.\n;!?]+", text):
+    for sent in re.split(r"(?<!\d)\.|\.(?!\d)|[\n;!?]", text):
         for m in YEARS.finditer(sent):
             before = sent[:m.start()]
             if YEARS_BOILER.search(before):

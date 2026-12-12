@@ -114,8 +114,8 @@ def run_status(run_id: str) -> dict:
 def submit(run_id: str, answers: dict[str, str]) -> str:
     """Re-fill with the user's confirmed answers (keyed by models.answer_keys: label, suffixed with page and index if repeated) and click Submit. Returns the status."""
     row = _row("SELECT * FROM apply_runs WHERE run_id = ?", run_id)
-    if not row or row["status"] in ("refused", "submitted", "no_confirmation"):
-        return "error: unknown, refused, or already clicked submit (check your email first)"
+    if not row or row["status"] != "dry_run_ready":
+        return "error: submit needs a run whose dry run finished (dry_run_ready); this one is unknown, refused, blocked, or already clicked submit"
     listing = dict(_row("SELECT * FROM listings WHERE id = ?", row["listing_id"]) or {})
     saved = json.loads(row["questions"] or "{}").get("items", [])
     _, real = load_profile()
@@ -128,12 +128,15 @@ def submit(run_id: str, answers: dict[str, str]) -> str:
         return "error: unconfirmed questions: " + "; ".join(unconfirmed)
     resume = _resume_path(row["resume_id"])
 
-    seen: dict[str, int] = {}
-    total = {k: sum(q["label"] == k for q in saved) for k in {q["label"] for q in saved}}
+    used: list[str] = []  # key per resolved field, in walk order
+    queues: dict[str, list[str]] = {}  # saved keys per label, consumed in form order (same walk as the dry run)
+    for k, q in zip(keys, saved):
+        queues.setdefault(q["label"], []).append(k)
 
     def resolve(fld: dict, page_no: int) -> dict:
-        seen[fld["label"]] = n = seen.get(fld["label"], 0) + 1  # same keying as answer_keys()
-        key = fld["label"] if total.get(fld["label"], 1) == 1 else f"{fld['label']} [p{page_no}#{n}]"
+        q = queues.get(fld["label"])
+        key = q.pop(0) if q else fld["label"]
+        used.append(key)
         ans = answers.get(key, "")
         return dict(answer=ans, category=categorize(fld["label"]), source="profile", confidence=1.0, needs_review=False)
 
@@ -146,7 +149,7 @@ def submit(run_id: str, answers: dict[str, str]) -> str:
     if res["status"] == "no_confirmation":
         res["message"] += " (a submit was clicked; check your email before retrying)"
     if res["status"] == "submitted":  # only confirmed answers reach memory
-        for k, f in zip(answer_keys(res["fields"]), res["fields"]):
+        for k, f in zip(used, res["fields"]):
             if f["type"] != "file" and k in answers:
                 memory.store(f["label"], categorize(f["label"]), answers[k], listing["company"])
     return res["status"]

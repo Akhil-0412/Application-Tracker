@@ -100,6 +100,8 @@ def test_years_only_from_experience_requirements():
     assert y("3-5 years' experience in Python") == 3
     assert y("At least 4 years in a similar role") == 4
     assert y("With over 20 years in fintech, we build tools") is None
+    assert y("5 years Python experience") == 5 and y("3.5 years of experience") == 3.5
+    assert y("more than 5 years of experience required") == 5 and y("We need 4 years of experience") == 4
     assert y("We have 20 years of experience in fintech. You need 2+ years of experience with ML") == 2
 
 

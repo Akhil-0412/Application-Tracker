@@ -19,7 +19,7 @@ def parse_resume(path: Path, conn) -> ResumeProfile:
     row = conn.execute("SELECT data FROM resumes WHERE resume_id=?", (path.stem,)).fetchone()
     if row:
         data = json.loads(row[0])
-        if data.get("sha256") == digest:
+        if data.get("sha256") == digest and data.get("scrubbed"):  # older rows held unscrubbed text: re-parse
             return ResumeProfile(**data)
     clean = scrub(extract_text(path))  # only scrubbed text is ever stored (the DB may be remote)
     parsed, _ = ask_json([{"role": "system", "content": SYSTEM}, {"role": "user", "content": clean}])
@@ -30,7 +30,7 @@ def parse_resume(path: Path, conn) -> ResumeProfile:
         education=parsed.get("education", []))
     conn.execute("INSERT OR REPLACE INTO resumes VALUES (?,?,?,?)",
                  (profile.resume_id, profile.file_path,
-                  json.dumps({**profile.model_dump(), "sha256": digest}),
+                  json.dumps({**profile.model_dump(), "sha256": digest, "scrubbed": True}),
                   datetime.now(timezone.utc).isoformat()))
     conn.commit()
     return profile

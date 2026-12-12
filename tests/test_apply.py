@@ -155,3 +155,10 @@ def test_relocation_question_is_not_identity():
     from src.applier.apply.profile import categorize
     assert categorize("Are you located in or willing to relocate to this job posting's city?") != "identity"
     assert categorize("City") == "identity"
+
+
+def test_submit_refused_unless_dry_run_ready(env):
+    apply, pdf = env
+    run_id, _ = apply.dry_run("cap", pdf)  # captcha page -> needs_user
+    assert apply.run_status(run_id)["status"] == "needs_user"
+    assert apply.submit(run_id, {}).startswith("error") and POSTS == []

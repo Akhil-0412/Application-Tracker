@@ -366,7 +366,7 @@ def api_job_answers(listing_id):
         if not runs:
             return jsonify({"error": "Unknown dry run"}), 404
         saved = _json(runs[0]["questions"], {})
-        qs = saved.get("items", [])
+        qs = saved.get("items", []) if isinstance(saved, dict) else []
         for key, q in zip(answer_keys(qs), qs):
             if key in answers:
                 q["assumed_answer"] = str(answers[key])
