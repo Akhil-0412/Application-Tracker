@@ -40,18 +40,21 @@ def run_judge(jd: JDProfile, resume: ResumeProfile, exclude=()) -> tuple[dict, s
 
 def grade(jd: JDProfile, resume: ResumeProfile, out: dict) -> dict:
     """Turn one judge's raw JSON into verified evidence + capped score. Hallucinated quotes are dropped."""
-    by_id = {str(x.get("id")): x for x in out.get("requirements", []) if isinstance(x, dict)}
+    by_id = {}
+    for x in out.get("requirements", []):
+        if isinstance(x, dict):
+            by_id.setdefault(str(x.get("id")).strip().upper(), x)  # first occurrence wins
     ev, core_missing, missing, suggestions = {"M": [], "N": []}, False, [], []
     for kind, items in (("M", jd.must_haves), ("N", jd.nice_to_haves)):
         for i, req in enumerate(items):
             x = by_id.get(f"{kind}{i+1}", {})
             quote = str(x.get("quote") or "")
-            met = bool(x.get("met")) and quote_ok(quote, resume.raw_text)
+            met = x.get("met") is True and quote_ok(quote, resume.raw_text)
             ev[kind].append(Evidence(requirement=req, met=met, quote=quote if met else ""))
             if met:
                 continue
             missing.append(req)
-            core_missing |= kind == "M" and bool(x.get("core"))
+            core_missing |= kind == "M" and (bool(x.get("core")) or not x)  # an unanswered must-have counts as core
             if x.get("gap") == "rephrase" and x.get("suggestion") and quote_ok(str(x.get("based_on") or ""), resume.raw_text):
                 suggestions.append(f"{req}: {x['suggestion']} (from your resume: \"{x['based_on']}\")")
             else:
@@ -77,7 +80,7 @@ def chance(jd: JDProfile, score: int, description: str = "") -> tuple[str, list[
     if jd.years_required is not None and 2 < jd.years_required <= MAX_YEARS:
         lvl = min(lvl, 1)
         why.append(f"asks {jd.years_required:g} years, top of your range")
-    if re.search(r"(permanent|indefinite|unrestricted|settled)\W+(?:\w+\W+){0,2}(right to work|status)|british citizen|\bILR\b", description, re.I):
+    if re.search(r"(permanent|indefinite|settled)\W+(?:right to work|residen\w+|status)|indefinite leave|british citizen|\bILR\b", description, re.I):
         lvl = 0
         why.append("requires permanent/settled right to work; Graduate Route visa ends Feb 2028")
     elif jd.sponsorship == "not_offered":
@@ -95,7 +98,7 @@ def judge(jd: JDProfile, resume: ResumeProfile, description: str = "") -> MatchR
             disagree = abs(g["score"] - g2["score"]) > 10
             if g2["score"] < g["score"]:
                 g = g2
-        except (RuntimeError, json.JSONDecodeError):
+        except (RuntimeError, ValueError, AttributeError):
             pass  # no second provider available: keep single judge
     level, why = chance(jd, g["score"], description)
     if disagree:

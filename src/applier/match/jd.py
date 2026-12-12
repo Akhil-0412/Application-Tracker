@@ -16,7 +16,7 @@ Each item is one short atomic skill or qualification, max 12 words. Do not inven
 
 YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:(?:to|-|–)\s*\d+\s*)?years?(?:['’]s)?\s+(?:of\s+)?(?:\w+\s+){0,4}?(?:experience|exp)", re.I)
 SALARY = re.compile(r"£\s?\d[\d,]*(?:\.\d+)?\s?[kK]?(?:\s?(?:-|–|to)\s?£?\s?\d[\d,]*\s?[kK]?)?", re.I)
-NO_SPONSOR = re.compile(r"(no|not|unable to|cannot|can't|won't|do not|does not|don't)\W+(?:\w+\W+){0,3}?(sponsor|visa)|without (?:the need for )?(?:visa )?sponsorship|must (?:already )?have (?:the )?(?:\w+ )?right to work", re.I)
+NO_SPONSOR = re.compile(r"(no|not|unable to|cannot|can't|won't|do not|does not|don't)\W+(?:\w+\W+){0,3}?(sponsor|visa)|without (?:the need for )?(?:visa )?sponsorship|sponsorship\W+(?:\w+\W+){0,3}?(?:not|un)\w*", re.I)
 SPONSOR = re.compile(r"(visa sponsorship (?:is )?(?:available|provided|offered)|we (?:can|will|do) sponsor|sponsorship (?:is )?(?:available|offered|provided))", re.I)
 SENIORITY = {"intern", "graduate", "junior", "associate", "mid", "senior"}
 
@@ -41,13 +41,14 @@ def parse_jd(listing_id: str, text: str, conn) -> JDProfile:
     hints = regex_pass(text)
     parsed, _ = ask_json([{"role": "system", "content": SYSTEM},
                           {"role": "user", "content": f"Regex hints: {json.dumps(hints)}\n\nJOB DESCRIPTION:\n{text}"}])
-    sen = str(parsed.get("seniority", "mid")).lower()
+    sen = str(parsed.get("seniority", "junior")).lower()
+    sen = "graduate" if re.search(r"entry|trainee|apprentic|placement", sen) else sen
     yrs = hints["years_required"] if hints["years_required"] is not None else parsed.get("years_required")
     jd = JDProfile(
         listing_id=listing_id,
         must_haves=[str(x) for x in parsed.get("must_haves", [])],
         nice_to_haves=[str(x) for x in parsed.get("nice_to_haves", [])],
-        seniority=sen if sen in SENIORITY else "mid",
+        seniority=sen if sen in SENIORITY else "junior",
         years_required=float(yrs) if isinstance(yrs, (int, float)) else None,
         sponsorship=hints["sponsorship"] if hints["sponsorship"] != "unknown" else (
             parsed.get("sponsorship") if parsed.get("sponsorship") in ("offered", "not_offered") else "unknown"),

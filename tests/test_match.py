@@ -230,3 +230,9 @@ def test_live_providers(monkeypatch):
             assert m.score < 60
         if p["band"] == "fit":
             assert m.score >= 75  # tolerant: real models vary in how they split requirements
+
+
+def test_scrub_tricky_headers():
+    out = scrub("Curriculum Vitae\nWei Li | ML\nweili.dev | 12 Oak Rd | flat 3B\nDelivered 3 models that drive revenue\nBuilt by Li")
+    assert "Wei" not in out and "weili" not in out and "Oak" not in out and "flat" not in out
+    assert "drive revenue" in out

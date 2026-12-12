@@ -3,11 +3,11 @@
 import re
 from pathlib import Path
 
-URL = re.compile(r"(https?://\S+|www\.\S+|\b(?:linkedin|github|gitlab)\.com\S*)", re.I)
+URL = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(?:com|dev|io|me|ai|net|org|co\.uk)(?:/\S*)?)", re.I)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{8,}\d)(?!\w)")
-POSTCODE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b")
-STREET = re.compile(r"\b\d+[A-Za-z]?,? .{0,30}\b(street|road|lane|avenue|close|drive|court|way|flat)\b", re.I)
+PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d ().-]{8,}\d)(?!\w)")
+POSTCODE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b", re.I)
+STREET = re.compile(r"\b\d+[A-Za-z]?,? (?:[A-Z][a-z]+ ){1,3}(?i:street|st|road|rd|lane|ln|avenue|ave|close|drive|court|way|crescent)\b|^\s*(?i:flat|apt|unit)\b")
 
 
 def extract_text(path: Path) -> str:
@@ -34,7 +34,9 @@ def extract_text(path: Path) -> str:
 def scrub(raw: str) -> str:
     """Remove name, email, phone, address and links. Run before any LLM call."""
     lines = [l for l in raw.splitlines() if l.strip()]
-    name_tokens = [t for t in re.findall(r"[A-Za-z]{3,}", lines[0])] if lines else []
+    skip = 1 if lines and re.fullmatch(r"\W*(curriculum vitae|resume|r\u00e9sum\u00e9|cv)\W*", lines[0], re.I) else 0
+    lines = lines[skip:]
+    name_tokens = re.findall(r"[^\W\d_]{2,}", re.split(r"[|,]", lines[0])[0]) if lines else []
     out = []
     for i, line in enumerate(lines):
         if i == 0:
@@ -46,9 +48,12 @@ def scrub(raw: str) -> str:
         if had and len(re.sub(r"[\W_]", "", line)) < 25:
             continue  # contact-only line
         for t in name_tokens:
-            line = re.sub(rf"\b{t}\b", "", line, flags=re.I)
+            line = re.sub(rf"(?<!\w){t}(?!\w)", "", line, flags=re.I)
         out.append(line.strip())
     return "\n".join(l for l in out if l)
+
+
+STOP = {"a", "an", "the", "and", "or", "of", "in", "to", "with", "for", "i", "is", "on", "at", "as"}
 
 
 def norm(s: str) -> str:
@@ -59,6 +64,8 @@ def norm(s: str) -> str:
 def quote_ok(quote: str, raw_text: str) -> bool:
     """A quote counts only if it is a real substring of the resume (normalised)."""
     q = norm(quote)
+    if q in STOP or len(q.split()) > 40:
+        return False
     return bool(q) and f" {q} " in f" {norm(raw_text)} "  # word-boundary match so "R" or "Go" cannot hit inside words
 
 
@@ -69,7 +76,10 @@ def ask_json(messages, exclude=()):
     skipped = tuple(exclude)
     while True:
         try:
-            return llm.chat_json(messages, tier="smart", exclude=skipped)
+            res = llm.chat_json(messages, tier="smart", exclude=skipped)
+            if not isinstance(res[0], dict):
+                raise json.JSONDecodeError("not an object", "", 0)
+            return res
         except json.JSONDecodeError:
             # chat_json hides which provider failed; probe order is fixed, so exclude by retrying with growing list
             nxt = next((n for n in ("gemini", "tokenrouter", "groq") if n not in skipped), None)
