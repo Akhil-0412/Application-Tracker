@@ -41,3 +41,6 @@ temp_groq.txt
 fix_env.py
 *.db
 *.db
+
+# Applier runtime caches
+.cache/
