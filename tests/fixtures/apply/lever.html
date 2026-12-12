@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Acme - Data Scientist</title></head><body>
+<form action="/submit" method="POST">
+<ul>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" name="email" required></div></label></li>
+<li class="application-question"><label><div class="application-label">LinkedIn URL</div><div class="application-field"><input type="text" name="urls[LinkedIn]"></div></label></li>
+<li class="application-question"><label><div class="application-label">Resume/CV<span class="required">✱</span></div><div class="application-field"><input type="file" name="resume" required></div></label></li>
+<li class="application-question"><div class="application-label">Will you now or in the future require visa sponsorship?<span class="required">✱</span></div>
+  <div class="application-field"><ul><li><label><input type="radio" name="spons" value="Yes"><span>Yes</span></label></li><li><label><input type="radio" name="spons" value="No"><span>No</span></label></li></ul></div></li>
+<li class="application-question"><label><div class="application-label">Additional information</div><div class="application-field"><textarea name="comments"></textarea></div></label></li>
+</ul>
+<button type="submit" id="btn-submit">Submit application</button>
+</form></body></html>
