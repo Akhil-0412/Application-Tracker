@@ -183,6 +183,198 @@ def api_refresh():
     return jsonify({"processed": processed, "status": "ok"})
 
 
+# ---------------------------------------------------------------------------
+# Jobs (applier): listings, match results, dry-run answers
+# ---------------------------------------------------------------------------
+import json
+import re
+from datetime import datetime, timezone
+
+ALWAYS_REVIEW = {"rtw", "sponsorship", "salary", "eeo"}
+HEADING_RE = re.compile(
+    r"^\s*(?:#+\s*)?((?:about|responsibilities|what you|requirements|qualifications|"
+    r"essential|desirable|nice to have|benefits|who you|the role|skills|key |your )[^\n]{0,60}?):?\s*$",
+    re.I,
+)
+
+
+def _conn():
+    from src.applier.db import connect
+    return connect()
+
+
+def _rows(sql, params=()):
+    conn = _conn()
+    try:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _write(sql, params=()):
+    conn = _conn()
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _json(text, default):
+    try:
+        return json.loads(text) if text else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _ago(iso):
+    try:
+        t = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return "date unknown"
+    secs = int((datetime.now(timezone.utc) - t).total_seconds())
+    if secs < 90:
+        return "just now"
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if secs >= size:
+            return f"{secs // size}{unit} ago"
+
+
+def jd_sections(text):
+    """Split a JD on common headings; fall back to paragraphs. Returns [(heading|None, [paragraphs])]."""
+    out = [[None, []]]
+    for block in re.split(r"\n\s*\n", text or ""):
+        lines = block.strip().splitlines()
+        if lines and HEADING_RE.match(lines[0]):
+            out.append([HEADING_RE.match(lines[0]).group(1).strip(), []])
+            lines = lines[1:]
+        if lines:
+            out[-1][1].append("\n".join(lines).strip())
+    return [(h, ps) for h, ps in out if ps or h]
+
+
+def _listing(row):
+    row["gate_reasons"] = _json(row.get("gate_reasons"), [])
+    row["ago"] = _ago(row.get("posted_at"))
+    row["url_ok"] = str(row.get("apply_url") or "").lower().startswith(("http://", "https://"))  # untrusted: no javascript: links
+    return row
+
+
+@app.route("/jobs")
+def jobs():
+    show_rejected = request.args.get("rejected") == "1"
+    listings = [_listing(r) for r in _rows(
+        "SELECT * FROM listings ORDER BY COALESCE(posted_at, found_at) DESC")]
+    best = {}
+    for r in _rows("SELECT listing_id, data FROM match_results"):
+        m = _json(r["data"], {})
+        if m and m.get("score", -1) > best.get(r["listing_id"], {}).get("score", -1):
+            best[r["listing_id"]] = m
+    hidden = sum(1 for l in listings if l["gate"] == "reject")
+    for l in listings:
+        l["best"] = best.get(l["id"])
+    if not show_rejected:
+        listings = [l for l in listings if l["gate"] != "reject"]
+    return render_template("jobs.html", listings=listings, show_rejected=show_rejected, hidden=hidden)
+
+
+@app.route("/jobs/<listing_id>")
+def job_detail(listing_id):
+    rows = _rows("SELECT * FROM listings WHERE id = ?", (listing_id,))
+    if not rows:
+        return render_template("job_detail.html", listing=None), 404
+    listing = _listing(rows[0])
+    matches = sorted((_json(r["data"], {}) for r in _rows(
+        "SELECT data FROM match_results WHERE listing_id = ?", (listing_id,))),
+        key=lambda m: -m.get("score", 0))
+    runs = _rows("SELECT * FROM apply_runs WHERE listing_id = ? ORDER BY created_at DESC LIMIT 1", (listing_id,))
+    run = runs[0] if runs else None
+    questions = _json(run["questions"], []) if run else []
+    return render_template(
+        "job_detail.html", listing=listing, sections=jd_sections(listing.get("description")),
+        matches=matches, run=run, questions=questions, always_review=ALWAYS_REVIEW)
+
+
+def _unavailable(module):
+    return jsonify({"error": f"Not available yet: {module} is not built"}), 501
+
+
+def _call(module, fn):
+    """Run fn() (which lazily imports `module`); map ImportError to 501 and other errors to 500."""
+    try:
+        return jsonify(fn())
+    except ImportError:
+        return _unavailable(module)
+    except Exception as e:
+        print(f"{module} call failed: {e!r}")
+        return jsonify({"error": f"Request failed: {type(e).__name__}"}), 500
+
+
+@app.route("/api/jobs/<listing_id>/score", methods=["POST"])
+def api_job_score(listing_id):
+    def go():
+        from src.applier.match import score_listing
+        return {"results": [m.model_dump() for m in score_listing(listing_id)]}
+    return _call("src.applier.match", go)
+
+
+@app.route("/api/jobs/<listing_id>/dry-run", methods=["POST"])
+def api_job_dry_run(listing_id):
+    resume_id = (request.get_json(silent=True) or {}).get("resume_id")
+    if not resume_id:
+        return jsonify({"error": "Choose a resume first"}), 400
+
+    def go():
+        from src.applier.apply import dry_run
+        run_id, qs = dry_run(listing_id, resume_id)
+        return {"run_id": run_id, "questions": [q.model_dump() for q in qs]}
+    return _call("src.applier.apply", go)
+
+
+@app.route("/api/jobs/<listing_id>/answers", methods=["POST"])
+def api_job_answers(listing_id):
+    body = request.get_json(silent=True) or {}
+    run_id, answers = body.get("run_id"), body.get("answers")
+    if not run_id or not isinstance(answers, dict):
+        return jsonify({"error": "run_id and answers are required"}), 400
+    try:
+        runs = _rows("SELECT questions FROM apply_runs WHERE run_id = ? AND listing_id = ?", (run_id, listing_id))
+        if not runs:
+            return jsonify({"error": "Unknown dry run"}), 404
+        qs = _json(runs[0]["questions"], [])
+        for q in qs:
+            if q.get("label") in answers:
+                q["assumed_answer"] = str(answers[q["label"]])
+        _write("UPDATE apply_runs SET questions = ? WHERE run_id = ?", (json.dumps(qs), run_id))
+        return jsonify({"saved": len(qs)})
+    except Exception as e:
+        print(f"answers save failed: {e!r}")
+        return jsonify({"error": "Could not save answers"}), 500
+
+
+@app.route("/api/jobs/<listing_id>/submit", methods=["POST"])
+def api_job_submit(listing_id):
+    body = request.get_json(silent=True) or {}
+    if body.get("confirmed") is not True:
+        return jsonify({"error": "Confirm that you reviewed every answer before submitting"}), 400
+    run_id, answers = body.get("run_id"), body.get("answers")
+    if not run_id or not isinstance(answers, dict):
+        return jsonify({"error": "run_id and answers are required"}), 400
+
+    def go():
+        from src.applier.apply import submit
+        return {"status": submit(run_id, {str(k): str(v) for k, v in answers.items()})}
+    return _call("src.applier.apply", go)
+
+
 if __name__ == "__main__":
     print("\n" + "=" * 50)
     print("APPLICATION TRACKER DASHBOARD")
