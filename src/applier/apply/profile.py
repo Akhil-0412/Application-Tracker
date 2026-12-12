@@ -8,13 +8,13 @@ HERE = Path(__file__).parent
 
 # Order matters: first match wins. Categories that always need human review live in ALWAYS_REVIEW.
 _CATEGORY_RULES = [
-    ("sponsorship", r"sponsor|visa"),
     ("rtw", r"right to work|authori[sz]ed to work|legally (entitled|allowed|eligible)|eligible to work|permission to work|work in the (uk|united kingdom)"),
+    ("sponsorship", r"sponsor|\bvisas?\b"),
     ("salary", r"salary|compensation|pay expectation|remuneration"),
     ("notice", r"notice period|start date|available to start|when can you start"),
     ("eeo", r"gender|\brace\b|ethnic|veteran|disabilit|sexual orientation|pronoun|religio|\bage\b|date of birth|hispanic"),
     ("why_company", r"\bwhy\b.*\b(us|company|role|join|work|apply|interested|this|our)\b|what (interests|attracts|excites|motivates)|motivat|cover letter"),
-    ("identity", r"first name|last name|surname|family name|given name|full name|^name\b|e-?mail|phone|mobile|linkedin|github|website|portfolio|\bcity\b|location|address|postcode|country"),
+    ("identity", r"first name|last name|surname|family name|given name|full name|^name\b|e-?mail|phone|mobile|linkedin|github|website|portfolio|\bcity\b|(current|your|home) location|^location|address|postcode|country of|^country"),
 ]
 ALWAYS_REVIEW = {"rtw", "sponsorship", "salary", "eeo"}
 

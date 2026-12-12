@@ -114,21 +114,21 @@ def run_status(run_id: str) -> dict:
 def submit(run_id: str, answers: dict[str, str]) -> str:
     """Re-fill with the user's confirmed answers (keyed by question label) and click Submit. Returns the status."""
     row = _row("SELECT * FROM apply_runs WHERE run_id = ?", run_id)
-    if not row or row["status"] in ("refused", "submitted"):
-        return "error: unknown, refused or already submitted run"
+    if not row or row["status"] in ("refused", "submitted", "no_confirmation"):
+        return "error: unknown, refused, or already clicked submit (check your email first)"
     listing = dict(_row("SELECT * FROM listings WHERE id = ?", row["listing_id"]) or {})
     saved = json.loads(row["questions"] or "{}").get("items", [])
     _, real = load_profile()
     if not real or not listing:
         return "error: profile.json missing (placeholders must never be submitted)" if not real else "error: listing not found"
-    unreviewed = [q["label"] for q in saved if q["required"] and not (answers.get(q["label"]) or q["assumed_answer"]) and q["type"] != "file"]
-    if unreviewed:
-        return "error: required questions have no answer: " + "; ".join(unreviewed)
+    unconfirmed = [q["label"] for q in saved if q["type"] != "file" and q["label"] not in answers
+                   and (q["needs_review"] or q["required"] or q["assumed_answer"])]
+    if unconfirmed:  # every assumed answer must be explicitly confirmed by the user
+        return "error: unconfirmed questions: " + "; ".join(unconfirmed)
     resume = _resume_path(row["resume_id"])
-    saved_by_label = {q["label"]: q for q in saved}
 
     def resolve(fld: dict, page_no: int) -> dict:
-        ans = answers.get(fld["label"], saved_by_label.get(fld["label"], {}).get("assumed_answer", ""))
+        ans = answers.get(fld["label"], "")
         return dict(answer=ans, category=categorize(fld["label"]), source="profile", confidence=1.0, needs_review=False)
 
     try:
@@ -137,8 +137,10 @@ def submit(run_id: str, answers: dict[str, str]) -> str:
         _save(run_id, "error", f"browser error: {e}")
         return "error"
     _save(run_id, res["status"], res["message"])
+    if res["status"] == "no_confirmation":
+        res["message"] += " (a submit was clicked; check your email before retrying)"
     if res["status"] == "submitted":  # only confirmed answers reach memory
         for f in res["fields"]:
-            if f["type"] != "file":
-                memory.store(f["label"], categorize(f["label"]), answers.get(f["label"], f["answer"]), listing["company"])
+            if f["type"] != "file" and f["label"] in answers:
+                memory.store(f["label"], categorize(f["label"]), answers[f["label"]], listing["company"])
     return res["status"]

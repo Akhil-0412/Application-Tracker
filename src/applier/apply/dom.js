@@ -12,8 +12,8 @@
     if (!t && lb) t = sq(lb.split(' ').map(i => (document.getElementById(i) || {}).textContent || '').join(' '));
     if (!t) { const l = el.closest('label'); if (l) t = textOf(l); }
     if (!t) t = sq(el.getAttribute('aria-label'));
-    if (!t) { const w = el.closest('.field,.application-question,[class*=question],[class*=field],fieldset,li');
-      const l = w && w.querySelector('label,legend,.label,.application-label'); if (l) t = textOf(l); }
+    for (let w = el.parentElement, i = 0; !t && w && i < 6; w = w.parentElement, i++) {
+      const l = w.querySelector('label:not(:has(input,select,textarea)),legend,.label,.application-label'); if (l) t = textOf(l); }
     return t || sq(el.placeholder || el.name);
   };
   const groupLabel = el => {
@@ -27,6 +27,7 @@
   };
   const optText = el => { const l = (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || el.closest('label');
     return l ? textOf(l) : sq(el.value); };
+  document.querySelectorAll('[data-ap]').forEach(e => e.removeAttribute('data-ap'));
   const out = [], groups = {}; let n = 0;
   for (const el of document.querySelectorAll('input,select,textarea')) {
     const t = (el.type || el.tagName).toLowerCase();

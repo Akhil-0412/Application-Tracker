@@ -14,7 +14,7 @@ DOM_JS = (HERE / "dom.js").read_text(encoding="utf-8")
 BLOCKER_JS = (HERE / "blocker.js").read_text(encoding="utf-8")
 REFUSED_HOSTS = ("linkedin.com", "indeed.com")
 NEXT_RE = re.compile(r"^(next|continue|save (and|&) continue|next step)\b", re.I)
-SUBMIT_RE = re.compile(r"submit|apply|send application", re.I)
+SUBMIT_RE = re.compile(r"^(?!.*(linkedin|indeed)).*(submit|apply|send application)", re.I)
 DONE_RE = re.compile(r"thank you|application (has been )?(submitted|received)|successfully (submitted|applied)", re.I)
 MAX_PAGES = 8
 
@@ -34,7 +34,7 @@ def is_refused(url: str) -> bool:
 
 def entry_url(url: str) -> str:
     u = urlparse(url)
-    if u.netloc.endswith("jobs.lever.co") and not u.path.rstrip("/").endswith("/apply"):
+    if "lever.co" in u.netloc and not u.path.rstrip("/").endswith("/apply"):
         return url.split("?")[0].rstrip("/") + "/apply"
     return url
 
@@ -118,7 +118,7 @@ def _fill(page, frame, fld, answer: str, resume: str) -> bool:
     try:
         t = fld["type"]
         if t == "file":
-            if re.search(r"resume|cv", fld["label"], re.I) and resume:
+            if re.search(r"resume|\bcv\b", fld["label"], re.I) and resume:
                 locs[0].set_input_files(resume)
                 return True
             return not answer
@@ -128,7 +128,7 @@ def _fill(page, frame, fld, answer: str, resume: str) -> bool:
             locs[0].click(timeout=3000); locs[0].fill(answer[:30])
             page.wait_for_timeout(400)
             opt = page.locator('[role=option]', has_text=re.compile(re.escape(answer[:30]), re.I)).first
-            opt.click(timeout=2000) if opt.count() else page.keyboard.press("Enter")
+            opt.click(timeout=2000) if opt.count() else page.keyboard.press("Escape")  # never Enter: could submit
         elif t == "select":
             locs[0].select_option(label=best_option(answer, fld["options"]) or answer)
         elif t == "radio":
@@ -198,9 +198,15 @@ def run_form(url: str, run_id: str, resume: str, resolve, submit_mode: bool = Fa
         if not scanned and page_no == 1:
             return {"status": "needs_user", "message": "no form fields detected (unknown blocker or unsupported page); window left open", "fields": fields}
         sig = {(f["label"], f["type"]) for _, f in scanned}
+        seen = set()
         for frame, fld in scanned:
             if fld.get("combo") and not fld["options"]:
                 fld["options"] = _combo_options(page, frame.locator(f'[data-ap="{fld["ids"][0]}"]'))
+            if fld["options"] and sum(bool(re.search(r"\+\d+$", o)) for o in fld["options"]) > len(fld["options"]) / 2:
+                continue  # phone country-code picker, not a question
+            if (fld["label"], fld["type"]) in seen and fld["type"] != "file":
+                continue  # widgets that render the same input twice
+            seen.add((fld["label"], fld["type"]))
             res = resolve(fld, page_no)
             ok = _fill(page, frame, fld, res["answer"], resume)
             fields.append({**fld, **res, "page": page_no, "filled": ok})
@@ -215,12 +221,13 @@ def run_form(url: str, run_id: str, resume: str, resolve, submit_mode: bool = Fa
             return {"status": "needs_user", "message": "no Submit/Next button found; window left open", "fields": fields}
         if not submit_mode:
             return {"status": "dry_run_ready", "message": "stopped before Submit", "fields": fields}
+        before = " ".join(f.locator("body").inner_text() for f in _frames(page)); url0 = page.url
         sub.click()  # the only place a submit is ever clicked
         page.wait_for_timeout(4000)
         if reason := _blocker(page):
             return {"status": "needs_user", "message": f"{reason} after submit: solve it in the open window", "fields": fields}
         body = " ".join(f.locator("body").inner_text() for f in _frames(page))
-        if DONE_RE.search(body) or re.search(r"confirm|thank|submitted", page.url, re.I):
+        if (body != before or page.url != url0) and (DONE_RE.search(body) or re.search(r"confirm|thank|submitted", page.url, re.I)):
             return {"status": "submitted", "message": "confirmation page seen", "fields": fields}
-        return {"status": "needs_user", "message": f"no confirmation seen: {_errors(page) or 'unknown'}", "fields": fields}
+        return {"status": "no_confirmation", "message": f"no confirmation seen: {_errors(page) or 'unknown'}", "fields": fields}
     return {"status": "needs_user", "message": f"more than {MAX_PAGES} pages", "fields": fields}
