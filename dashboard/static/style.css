@@ -572,3 +572,8 @@ textarea.field, input.field { width: min(100%, 60ch); }
     .job { flex-direction: column; gap: 12px; }
     .job-side { align-items: flex-start; flex-direction: row; flex-wrap: wrap; align-items: center; }
 }
+
+.run-state { display: flex; flex-direction: column; gap: 2px; max-width: 80ch; margin-top: 12px; padding: 10px 14px; border-left: 4px solid var(--ink-3); background: var(--sheet); }
+.run-state--dry_run_ready, .run-state--submitted { border-left-color: var(--offer); }
+.run-state--needs_user, .run-state--no_confirmation, .run-state--running { border-left-color: var(--assessment); }
+.run-state--refused, .run-state--error { border-left-color: var(--rejected); }

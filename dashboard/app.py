@@ -198,6 +198,9 @@ HEADING_RE = re.compile(
 )
 
 
+from src.applier.models import answer_keys
+
+
 def _conn():
     from src.applier.db import connect
     return connect()
@@ -297,10 +300,22 @@ def job_detail(listing_id):
         key=lambda m: -m.get("score", 0))
     runs = _rows("SELECT * FROM apply_runs WHERE listing_id = ? ORDER BY created_at DESC LIMIT 1", (listing_id,))
     run = runs[0] if runs else None
-    questions = _json(run["questions"], []) if run else []
+    questions, status = [], {"status": "none", "message": ""}
+    if run:
+        saved = _json(run["questions"], {})  # {"message": str, "items": [FormQuestion]} written by the applier
+        questions = saved.get("items", []) if isinstance(saved, dict) else []
+        status = {"status": run["status"], "message": saved.get("message", "") if isinstance(saved, dict) else ""}
+        try:  # same source of truth as the applier; fall back to the row if playwright is not installed here
+            from src.applier.apply import run_status
+            live = run_status(run["run_id"])
+            status = live if live["status"] != "unknown" else status
+        except ImportError:
+            pass
+        for key, q in zip(answer_keys(questions), questions):
+            q["key"] = key
     return render_template(
         "job_detail.html", listing=listing, sections=jd_sections(listing.get("description")),
-        matches=matches, run=run, questions=questions, always_review=ALWAYS_REVIEW)
+        matches=matches, run=run, questions=questions, run_state=status, always_review=ALWAYS_REVIEW)
 
 
 def _unavailable(module):
@@ -335,7 +350,8 @@ def api_job_dry_run(listing_id):
     def go():
         from src.applier.apply import dry_run
         run_id, qs = dry_run(listing_id, resume_id)
-        return {"run_id": run_id, "questions": [q.model_dump() for q in qs]}
+        from src.applier.apply import run_status
+        return {"run_id": run_id, "questions": [q.model_dump() for q in qs], **run_status(run_id)}
     return _call("src.applier.apply", go)
 
 
@@ -349,11 +365,12 @@ def api_job_answers(listing_id):
         runs = _rows("SELECT questions FROM apply_runs WHERE run_id = ? AND listing_id = ?", (run_id, listing_id))
         if not runs:
             return jsonify({"error": "Unknown dry run"}), 404
-        qs = _json(runs[0]["questions"], [])
-        for q in qs:
-            if q.get("label") in answers:
-                q["assumed_answer"] = str(answers[q["label"]])
-        _write("UPDATE apply_runs SET questions = ? WHERE run_id = ?", (json.dumps(qs), run_id))
+        saved = _json(runs[0]["questions"], {})
+        qs = saved.get("items", [])
+        for key, q in zip(answer_keys(qs), qs):
+            if key in answers:
+                q["assumed_answer"] = str(answers[key])
+        _write("UPDATE apply_runs SET questions = ? WHERE run_id = ?", (json.dumps(saved), run_id))
         return jsonify({"saved": len(qs)})
     except Exception as e:
         print(f"answers save failed: {e!r}")

@@ -39,7 +39,7 @@ def env(tmp_path, monkeypatch, server):
     monkeypatch.setattr("src.applier.db.DBClient", lambda: DBClient(tmp_path / "t.db"))
     monkeypatch.setenv("APPLIER_HEADLESS", "1")
     monkeypatch.setenv("APPLIER_PROFILE_DIR", str(tmp_path / "chrome"))
-    monkeypatch.setattr(apply_pkg, "draft_answer", lambda lid, q: "")  # no LLM in tests
+    monkeypatch.setattr(apply_pkg, "draft_answer", lambda lid, q, run_id="": "")  # no LLM in tests
     pdf = tmp_path / "cv.pdf"; pdf.write_bytes(b"%PDF-1.4 test")
     POSTS.clear()
     from src.applier.db import connect
@@ -136,3 +136,16 @@ def test_writer_rejects_cliches_and_unsupported(monkeypatch):
     assert writer.write_answer(listing, "Why Acme?", facts, stories) == ""
     assert writer.write_answer(listing, "Why Acme?", [], []) == ""
     assert writer.word_limit("Answer in max 50 words") == 50 and writer.word_limit("Why?") == 120
+
+
+def test_writer_caches_company_facts_per_run(monkeypatch):
+    from src.applier.apply import writer
+    calls = []
+    monkeypatch.setattr(writer, "company_facts", lambda l: calls.append(1) or [])
+    monkeypatch.setattr(writer, "write_answer", lambda *a: "")
+    monkeypatch.setattr(writer, "connect", lambda: __import__("contextlib").nullcontext(
+        type("C", (), {"execute": lambda self, *a: type("R", (), {"fetchone": lambda s: {"company": "Acme", "id": "x"}})()})()))
+    for _ in range(3):
+        writer.draft_answer("x", "Why?", "run1")
+    writer.draft_answer("x", "Why?", "run2")
+    assert len(calls) == 2

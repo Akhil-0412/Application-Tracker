@@ -98,11 +98,23 @@ def write_answer(listing: dict, question: str, facts: list[dict], stories: list[
     return ""
 
 
-def draft_answer(listing_id: str, question: str) -> str:
+_FACTS: dict[tuple[str, str], list[dict]] = {}  # (run_id, company) -> facts; one fetch per run, not per textarea
+
+
+def draft_answer(listing_id: str, question: str, run_id: str = "") -> str:
     """Public writer entry point. No PII is sent to the LLM: only company text, the question and stories."""
     with connect() as conn:
         row = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
     if not row:
         return ""
     listing = dict(row)
-    return write_answer(listing, question, company_facts(listing), load_stories())
+    key = (run_id, listing["company"].lower())
+    if not run_id:
+        facts = company_facts(listing)
+    else:
+        if len(_FACTS) > 50:
+            _FACTS.clear()
+        facts = _FACTS.get(key)
+        if facts is None:
+            facts = _FACTS[key] = company_facts(listing)
+    return write_answer(listing, question, facts, load_stories())

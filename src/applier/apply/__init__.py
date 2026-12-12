@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..db import connect
-from ..models import FormQuestion
+from ..models import FormQuestion, answer_keys
 from . import forms, memory
 from .profile import ALWAYS_REVIEW, categorize, load_profile, profile_answer
 from .writer import draft_answer
@@ -60,7 +60,7 @@ def _resolver(listing: dict, run_id: str):
                             needs_review=hit[1] < 1.0 or cat in ALWAYS_REVIEW)
         if qtype in ("text", "textarea") and cat in ("why_company", "custom") and (qtype == "textarea" or cat == "why_company"):
             try:
-                if ans := draft_answer(listing["id"], label):
+                if ans := draft_answer(listing["id"], label, run_id):
                     return dict(answer=ans, category=cat, source="llm", confidence=0.5, needs_review=True)
             except Exception:
                 pass
@@ -112,7 +112,7 @@ def run_status(run_id: str) -> dict:
 
 
 def submit(run_id: str, answers: dict[str, str]) -> str:
-    """Re-fill with the user's confirmed answers (keyed by question label) and click Submit. Returns the status."""
+    """Re-fill with the user's confirmed answers (keyed by models.answer_keys: label, suffixed with page and index if repeated) and click Submit. Returns the status."""
     row = _row("SELECT * FROM apply_runs WHERE run_id = ?", run_id)
     if not row or row["status"] in ("refused", "submitted", "no_confirmation"):
         return "error: unknown, refused, or already clicked submit (check your email first)"
@@ -121,14 +121,20 @@ def submit(run_id: str, answers: dict[str, str]) -> str:
     _, real = load_profile()
     if not real or not listing:
         return "error: profile.json missing (placeholders must never be submitted)" if not real else "error: listing not found"
-    unconfirmed = [q["label"] for q in saved if q["type"] != "file" and q["label"] not in answers
+    keys = answer_keys(saved)
+    unconfirmed = [k for k, q in zip(keys, saved) if q["type"] != "file" and k not in answers
                    and (q["needs_review"] or q["required"] or q["assumed_answer"])]
     if unconfirmed:  # every assumed answer must be explicitly confirmed by the user
         return "error: unconfirmed questions: " + "; ".join(unconfirmed)
     resume = _resume_path(row["resume_id"])
 
+    seen: dict[str, int] = {}
+    total = {k: sum(q["label"] == k for q in saved) for k in {q["label"] for q in saved}}
+
     def resolve(fld: dict, page_no: int) -> dict:
-        ans = answers.get(fld["label"], "")
+        seen[fld["label"]] = n = seen.get(fld["label"], 0) + 1  # same keying as answer_keys()
+        key = fld["label"] if total.get(fld["label"], 1) == 1 else f"{fld['label']} [p{page_no}#{n}]"
+        ans = answers.get(key, "")
         return dict(answer=ans, category=categorize(fld["label"]), source="profile", confidence=1.0, needs_review=False)
 
     try:
@@ -140,7 +146,7 @@ def submit(run_id: str, answers: dict[str, str]) -> str:
     if res["status"] == "no_confirmation":
         res["message"] += " (a submit was clicked; check your email before retrying)"
     if res["status"] == "submitted":  # only confirmed answers reach memory
-        for f in res["fields"]:
-            if f["type"] != "file" and f["label"] in answers:
-                memory.store(f["label"], categorize(f["label"]), answers[f["label"]], listing["company"])
+        for k, f in zip(answer_keys(res["fields"]), res["fields"]):
+            if f["type"] != "file" and k in answers:
+                memory.store(f["label"], categorize(f["label"]), answers[k], listing["company"])
     return res["status"]

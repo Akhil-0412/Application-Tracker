@@ -38,7 +38,7 @@ def client(tmp_path, monkeypatch):
                   " VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (id_, t, co, "London", f"https://x.test/{id_}", "lever", posted, d, gate, json.dumps(["needs sponsorship"])))
     c.execute("INSERT INTO match_results VALUES (?,?,?,?,?)", ("L1", "ml_v1", 85, json.dumps(MATCH), "now"))
-    c.execute("INSERT INTO apply_runs VALUES (?,?,?,?,?,?,?)", ("R1", "L1", "ml_v1", "dry", json.dumps(QS), "now", None))
+    c.execute("INSERT INTO apply_runs VALUES (?,?,?,?,?,?,?)", ("R1", "L1", "ml_v1", "needs_user", json.dumps({"message": "captcha: solve it", "items": QS}), "now", None))
     c.commit()
     c.close()
     monkeypatch.setattr(dash, "_conn", conn)
@@ -96,6 +96,19 @@ def test_answers_saved(client):
     assert r.status_code == 200
     assert "35000" in client.get("/jobs/L1").get_data(as_text=True)
     assert client.post("/api/jobs/L1/answers", json={"run_id": "nope", "answers": {}}).status_code == 404
+
+
+def test_run_status_and_duplicate_labels(client):
+    html = client.get("/jobs/L1").get_data(as_text=True)
+    assert "Needs you" in html and "captcha: solve it" in html
+    dup = [dict(QS[0], page=1), dict(QS[0], page=2)]
+    from src.applier.models import answer_keys
+    assert answer_keys(QS) == ["Salary expectation"]
+    assert answer_keys(dup) == ["Salary expectation [p1#1]", "Salary expectation [p2#2]"]
+    dash._write("UPDATE apply_runs SET questions=? WHERE run_id='R1'", (json.dumps({"message": "", "items": dup}),))
+    client.post("/api/jobs/L1/answers", json={"run_id": "R1", "answers": {"Salary expectation [p2#2]": "41000"}})
+    html = client.get("/jobs/L1").get_data(as_text=True)
+    assert "41000" in html and "30000" in html
 
 
 def test_500_hides_traceback(client, monkeypatch):
