@@ -1,0 +1,238 @@
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from src.applier import db, llm
+from src.applier.match import parse_resumes, score_listing
+from src.applier.match import judge as J
+from src.applier.match.jd import parse_jd, regex_pass
+from src.applier.match.text import extract_text, quote_ok, scrub
+from src.applier.models import JDProfile
+from tests.fixtures import calibration as C
+
+FIX = Path(__file__).parent / "fixtures"
+GOLD = {p["text"]: p for p in C.build()}
+REQ_RX = {m[0]: m[1] for p in C.PAIRS for m in p[4] + p[5]}
+REQ_CORE = {m[0]: m[2] for p in C.PAIRS for m in p[4]}
+CALLS = []
+
+
+def fake_chat_json(messages, tier="fast", exclude=()):
+    """Offline stand-in for the LLM. Honest keyword judge: quotes only text that exists in the resume."""
+    sys_, user = messages[0]["content"], messages[1]["content"]
+    CALLS.append(sys_.split(".")[0])
+    prov = "tokenrouter" if "gemini" in exclude else "gemini"
+    if sys_.startswith("RESUME_PARSE"):
+        return {"skills": ["Python"], "experience": [], "projects": [], "education": []}, prov
+    if sys_.startswith("JD_PARSE"):
+        g = GOLD[user.split("JOB DESCRIPTION:\n", 1)[1]]
+        return {"must_haves": [m[0] for m in g["must"]], "nice_to_haves": [n[0] for n in g["nice"]],
+                "seniority": g["seniority"], "years_required": g["years"], "sponsorship": "unknown"}, prov
+    resume = user.split("RESUME:\n", 1)[1]
+    items = []
+    for line in user.split("\n\nRESUME:")[0].splitlines()[1:]:
+        rid, req = line.split(": ", 1)
+        m = re.search(REQ_RX[req], resume)
+        items.append({"id": rid, "met": bool(m), "quote": m.group(0) if m else "", "core": REQ_CORE.get(req, False),
+                      "gap": None if m else "real", "suggestion": "", "based_on": ""})
+    return {"requirements": items}, prov
+
+
+@pytest.fixture(autouse=True)
+def env(monkeypatch):
+    conn = sqlite3.connect(":memory:")
+    for s in db.SCHEMA:
+        conn.execute(s)
+    monkeypatch.setattr(db, "connect", lambda: conn)
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    CALLS.clear()
+    return conn
+
+
+def _profiles(folder=FIX):
+    return {r.resume_id: r for r in parse_resumes(folder)}
+
+
+def test_scrub_removes_pii_keeps_raw():
+    for f, pii in (("ml_engineer.docx", ["Priya", "Raman", "@example.com", "07700", "Mill Lane", "S10 2TN", "linkedin", "github"]),
+                   ("data_scientist.pdf", ["Daniel", "Okafor", "@example.com", "07700", "Park Road", "LS6 1AB", "linkedin"])):
+        raw = extract_text(FIX / f)
+        clean = scrub(raw)
+        assert all(p not in clean for p in pii), (f, clean[:300])
+        assert "Python" in clean and pii[0] in raw
+
+
+def test_pdf_two_column_reading_order():
+    t = extract_text(FIX / "data_scientist.pdf")
+    assert t.index("EXPERIENCE") < t.index("Harbour Logistics") < t.index("EDUCATION") < t.index("SKILLS")
+
+
+def test_parse_resumes_cached_by_hash(env):
+    _profiles()
+    assert CALLS.count("RESUME_PARSE") == 2
+    p = _profiles()
+    assert CALLS.count("RESUME_PARSE") == 2 and set(p) == {"ml_engineer", "data_scientist"}
+    assert "Priya" in p["ml_engineer"].raw_text
+    # PII never reaches the LLM prompt
+    assert env.execute("SELECT count(*) FROM resumes").fetchone()[0] == 2
+
+
+def test_pii_not_sent_to_llm(monkeypatch):
+    sent = []
+    monkeypatch.setattr(llm, "chat_json", lambda m, **k: (sent.append(m[1]["content"]) or ({}, "x")))
+    parse_resumes(FIX)
+    assert sent and not any(re.search(r"Priya|Okafor|@example|07700", s) for s in sent)
+
+
+def test_regex_pass():
+    assert regex_pass("Min 2 years of commercial experience. £30,000 - £36,000")["years_required"] == 2
+    assert regex_pass("We are unable to offer visa sponsorship")["sponsorship"] == "not_offered"
+    assert regex_pass("Visa sponsorship is available")["sponsorship"] == "offered"
+    assert regex_pass("£45k-£55k")["salary"].startswith("£45k")
+    assert regex_pass("Great team")["sponsorship"] == "unknown"
+
+
+def _jd(must, nice, **kw):
+    return JDProfile(listing_id="L", must_haves=must, nice_to_haves=nice, seniority=kw.pop("seniority", "junior"), **kw)
+
+
+def test_hallucinated_quote_dropped_and_scored_zero():
+    r = _profiles()["ml_engineer"]
+    out = {"requirements": [{"id": "M1", "met": True, "quote": "Led Kubernetes migration for 40 services", "core": True},
+                            {"id": "M2", "met": True, "quote": "PyTorch", "core": True}]}
+    g = J.grade(_jd(["Kubernetes", "PyTorch"], []), r, out)
+    assert [e.met for e in g["evidence"]] == [False, True]
+    assert g["score"] == 50 * 0 + round(70 * 0.5 + 30 * 0.5)  # empty nice group is neutral 0.5 -> 35+15
+    assert not quote_ok("Led Kubernetes migration", r.raw_text)
+
+
+def test_core_cap_and_seniority_cap():
+    r = _profiles()["ml_engineer"]
+    ok = {"id": "M1", "met": True, "quote": "Python", "core": True}
+    miss = {"id": "M2", "met": False, "quote": "", "core": True, "gap": "real"}
+    nice = {"id": "N1", "met": True, "quote": "Docker"}
+    out = {"requirements": [ok, miss, {"id": "M3", "met": True, "quote": "SQL"}, {"id": "M4", "met": True, "quote": "Git"}, nice]}
+    jd = _jd(["a", "b", "c", "d"], ["e"])
+    assert J.grade(jd, r, out)["score"] == 75  # 52.5+30=82 capped at 75
+    all_ok = {"requirements": [{"id": f"M{i}", "met": True, "quote": "Python"} for i in (1, 2)]}
+    assert J.grade(_jd(["a", "b"], [], seniority="senior", years_required=6), r, all_ok)["score"] == 60
+
+
+def test_suggestions_grounded_and_real_gap_flagged():
+    r = _profiles()["ml_engineer"]
+    out = {"requirements": [
+        {"id": "M1", "met": False, "gap": "rephrase", "suggestion": "Lead with the SageMaker deployment", "based_on": "deployed on AWS SageMaker", "core": False},
+        {"id": "M2", "met": False, "gap": "rephrase", "suggestion": "Mention Kubernetes", "based_on": "ran Kubernetes clusters", "core": False},
+        {"id": "M3", "met": False, "gap": "real", "core": False}]}
+    s = J.grade(_jd(["MLOps", "K8s", "Spark"], []), r, out)["suggestions"]
+    assert "deployed on AWS SageMaker" in s[0]
+    assert s[1].startswith("Real gap") and s[2].startswith("Real gap")
+
+
+def test_judges_disagree_uses_lower(monkeypatch):
+    r = _profiles()["ml_engineer"]
+    jd = _jd(["Python", "Docker"], [])
+
+    def fake(messages, tier="fast", exclude=()):
+        if exclude:
+            return {"requirements": [{"id": "M1", "met": True, "quote": "Python", "core": True},
+                                     {"id": "M2", "met": False, "core": True, "gap": "real"}]}, "tokenrouter"
+        return {"requirements": [{"id": "M1", "met": True, "quote": "Python"}, {"id": "M2", "met": True, "quote": "Docker"}]}, "gemini"
+    monkeypatch.setattr(llm, "chat_json", fake)
+    m = J.judge(jd, r)
+    assert m.judges_disagree and m.score < 75 and "disagreed" in " ".join(m.chance_reasons)
+
+
+def test_second_judge_failure_keeps_first(monkeypatch):
+    r = _profiles()["ml_engineer"]
+
+    def fake(messages, tier="fast", exclude=()):
+        if exclude:
+            raise RuntimeError("All LLM providers failed")
+        return {"requirements": [{"id": "M1", "met": True, "quote": "Python"}]}, "gemini"
+    monkeypatch.setattr(llm, "chat_json", fake)
+    assert not J.judge(_jd(["Python"], []), r).judges_disagree
+
+
+def test_chance_rules():
+    assert J.chance(_jd([], [], seniority="junior"), 85)[0] == "high"
+    assert J.chance(_jd([], [], seniority="senior", years_required=6), 90)[0] == "low"
+    assert J.chance(_jd([], [], years_required=3), 90)[0] == "medium"
+    assert J.chance(_jd([], []), 70)[0] == "medium" and J.chance(_jd([], []), 40)[0] == "low"
+    assert J.chance(_jd([], [], sponsorship="not_offered"), 85)[0] == "high"
+    assert J.chance(_jd([], []), 90, "Must hold indefinite right to work in the UK")[0] == "low"
+
+
+def _run_pairs(pairs=None):
+    profiles = _profiles()
+    rows = []
+    for p in C.build():
+        if pairs and p["id"] not in pairs:
+            continue
+        conn = db.connect()
+        jd = parse_jd(p["id"], p["text"], conn)
+        m = J.judge(jd, profiles[p["resume"]], p["text"])
+        rows.append((p, m))
+    return rows
+
+
+def test_calibration():
+    rows = _run_pairs()
+    assert len(rows) >= 20
+    print("\n id     resume          band     score chance  disagree")
+    for p, m in rows:
+        print(f" {p['id']:6} {p['resume']:15} {p['band']:8} {m.score:5} {m.chance:7} {m.judges_disagree}")
+        raw = _profiles()[p["resume"]].raw_text
+        assert all(quote_ok(e.quote, raw) for e in m.evidence if e.met)          # no fabricated quote
+        assert all(e.quote == "" for e in m.evidence if not e.met)
+        {"misfit": lambda s: s < 60, "fit": lambda s: s >= 80, "partial": lambda s: 50 <= s < 80}[p["band"]](m.score) or pytest.fail(f"{p['id']} {m.score}")
+        if p["id"] in C.EXPECT_CHANCE:
+            assert m.chance == C.EXPECT_CHANCE[p["id"]], p["id"]
+    sc = sorted(m.score for _, m in rows)
+    print("scores:", sc)
+
+
+def test_score_listing_end_to_end(env):
+    parse_resumes(FIX)
+    p = C.build()[0]
+    env.execute("CREATE TABLE IF NOT EXISTS listings (id TEXT PRIMARY KEY, description TEXT)") if False else None
+    env.execute("INSERT INTO listings (id, title, company, apply_url, description) VALUES (?,?,?,?,?)",
+                (p["id"], "t", "c", "http://x", p["text"]))
+    res = score_listing(p["id"])
+    assert [r.resume_id for r in res][0] == "ml_engineer" and res[0].score > res[1].score
+    assert env.execute("SELECT count(*) FROM match_results").fetchone()[0] == 2
+    assert env.execute("SELECT count(*) FROM jd_profiles").fetchone()[0] == 1
+
+
+@pytest.mark.live
+def test_live_providers(monkeypatch):
+    from dotenv import dotenv_values
+    import os
+    monkeypatch.undo()  # real llm, real keys
+    for k, v in dotenv_values(Path(__file__).parent.parent / ".env").items():
+        if k.endswith("_KEY") or k.endswith("API_KEY"):
+            os.environ[k] = v or ""
+    conn = sqlite3.connect(":memory:")
+    for s in db.SCHEMA:
+        conn.execute(s)
+    monkeypatch.setattr(db, "connect", lambda: conn)
+    profiles = _profiles()
+    for pid in ("ml-01", "ml-08", "ml-10", "ds-01", "ds-08", "ml-05"):
+        p = next(x for x in C.build() if x["id"] == pid)
+        jd = parse_jd(p["id"], p["text"], conn)
+        m = J.judge(jd, profiles[p["resume"]], p["text"])
+        print(pid, p["band"], m.score, m.chance, m.judges_disagree)
+        assert all(quote_ok(e.quote, profiles[p["resume"]].raw_text) for e in m.evidence if e.met)
+        if p["band"] == "misfit":
+            assert m.score < 60
+        if p["band"] == "fit":
+            assert m.score >= 75  # tolerant: real models vary in how they split requirements
+
+
+def test_scrub_tricky_headers():
+    out = scrub("Curriculum Vitae\nWei Li | ML\nweili.dev | 12 Oak Rd | flat 3B\nDelivered 3 models that drive revenue\nBuilt by Li")
+    assert "Wei" not in out and "weili" not in out and "Oak" not in out and "flat" not in out
+    assert "drive revenue" in out
