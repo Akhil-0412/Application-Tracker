@@ -1,0 +1,18 @@
+{
+  "first_name": "FIRST_NAME",
+  "last_name": "LAST_NAME",
+  "full_name": "FIRST_NAME LAST_NAME",
+  "email": "you@example.com",
+  "phone": "+44 7000 000000",
+  "location": "City, United Kingdom",
+  "city": "City",
+  "linkedin": "https://www.linkedin.com/in/your-handle",
+  "github": "https://github.com/your-handle",
+  "website": "https://example.com",
+  "right_to_work": "Graduate Route visa, valid to Feb 2028; no sponsorship required now",
+  "authorised_to_work_uk": "Yes",
+  "requires_sponsorship_now": "No",
+  "notice_period": "Immediately available",
+  "salary": "GBP 30,000 - 40,000",
+  "eeo": "Prefer not to say"
+}
