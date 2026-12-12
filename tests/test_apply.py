@@ -149,3 +149,9 @@ def test_writer_caches_company_facts_per_run(monkeypatch):
         writer.draft_answer("x", "Why?", "run1")
     writer.draft_answer("x", "Why?", "run2")
     assert len(calls) == 2
+
+
+def test_relocation_question_is_not_identity():
+    from src.applier.apply.profile import categorize
+    assert categorize("Are you located in or willing to relocate to this job posting's city?") != "identity"
+    assert categorize("City") == "identity"

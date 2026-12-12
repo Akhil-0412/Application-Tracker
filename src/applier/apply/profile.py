@@ -14,7 +14,7 @@ _CATEGORY_RULES = [
     ("notice", r"notice period|start date|available to start|when can you start"),
     ("eeo", r"gender|\brace\b|ethnic|veteran|disabilit|sexual orientation|pronoun|religio|\bage\b|date of birth|hispanic"),
     ("why_company", r"\bwhy\b.*\b(us|company|role|join|work|apply|interested|this|our)\b|what (interests|attracts|excites|motivates)|motivat|cover letter"),
-    ("identity", r"first name|last name|surname|family name|given name|full name|^name\b|e-?mail|phone|mobile|linkedin|github|website|portfolio|\bcity\b|(current|your|home) location|^location|address|postcode|country of|^country"),
+    ("identity", r"first name|last name|surname|family name|given name|full name|^name\b|e-?mail|phone|mobile|linkedin|github|website|portfolio|^(?:your |current )?city\b|(current|your|home) location|^location|address|postcode|country of|^country"),
 ]
 ALWAYS_REVIEW = {"rtw", "sponsorship", "salary", "eeo"}
 

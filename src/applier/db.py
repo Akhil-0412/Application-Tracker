@@ -24,9 +24,16 @@ SCHEMA = [
 ]
 
 
+_READY: set = set()  # backends whose tables were already created this process (each CREATE is an HTTP call on Turso)
+
+
 def connect():
     """Return a DB connection with all applier tables created."""
-    conn = DBClient().get_connection()
-    for stmt in SCHEMA:
-        conn.execute(stmt)
+    client = DBClient()
+    conn = client.get_connection()
+    key = getattr(conn, "url", None) or str(client.db_path)
+    if key not in _READY:
+        for stmt in SCHEMA:
+            conn.execute(stmt)
+        _READY.add(key)
     return conn

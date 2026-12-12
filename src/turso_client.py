@@ -1,5 +1,12 @@
 import requests
 
+class Row(dict):
+    """Dict row that also supports r[0], like sqlite3.Row, so the same code runs on both backends."""
+
+    def __getitem__(self, k):
+        return list(self.values())[k] if isinstance(k, int) else super().__getitem__(k)
+
+
 class TursoCursor:
     def __init__(self, data):
         self.data = data
@@ -19,7 +26,7 @@ class TursoCursor:
                     parsed_row.append(float(col_obj["value"]))
                 else:
                     parsed_row.append(col_obj["value"])
-            res.append(dict(zip(cols, parsed_row)))
+            res.append(Row(zip(cols, parsed_row)))
         return res
 
     def fetchone(self):
@@ -64,6 +71,9 @@ class TursoConnection:
             
         result = res.json()["results"][0]["response"]["result"]
         return TursoCursor(result)
+
+    def close(self):
+        pass
 
     def commit(self):
         # HTTP API Auto-commits on execute for non-transaction queries
