@@ -116,6 +116,7 @@
                 <li><a href="#dashboard" class="rail-item" data-view="viewDashboard">Overview</a></li>
                 <li><a href="#applications" class="rail-item" data-view="viewApplications">Applications</a></li>
                 <li><a href="#insights" class="rail-item" data-view="viewInsights">Insights</a></li>
+                <li><a href="{{ url_for('jobs') }}" class="rail-item" data-external>Jobs</a></li>
             </ul>
             <footer class="sync" aria-live="polite">
                 <p class="sync-status" data-tone="ok"><span class="sync-dot" aria-hidden="true"></span><span id="aiStatus">Loading…</span></p>
@@ -698,7 +699,7 @@
         const focusHeading = (view) => $(VIEW_IDS[view]).querySelector('h1').focus();
         const isDrawer = () => matchMedia('(max-width: 1199px)').matches;
 
-        document.querySelectorAll('.rail-item').forEach(a => a.addEventListener('click', (e) => {
+        document.querySelectorAll('.rail-item:not([data-external])').forEach(a => a.addEventListener('click', (e) => {
             e.preventDefault();
             const view = Object.keys(VIEW_IDS).find(k => VIEW_IDS[k] === a.dataset.view);
             actions.showView(view);

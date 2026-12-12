@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#E9ECE8">
+    <title>{% block title %}Jobs{% endblock %} | Application Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-view="jobs">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="airmail" aria-hidden="true"></div>
+    <div class="app-container">
+        <nav class="left-rail" aria-label="Main">
+            <div class="brand"><span class="brand-name">Application<br> tracker</span></div>
+            <ul class="rail-nav">
+                <li><a href="{{ url_for('index') }}#dashboard" class="rail-item">Overview</a></li>
+                <li><a href="{{ url_for('index') }}#applications" class="rail-item">Applications</a></li>
+                <li><a href="{{ url_for('index') }}#insights" class="rail-item">Insights</a></li>
+                <li><a href="{{ url_for('jobs') }}" class="rail-item" aria-current="page">Jobs</a></li>
+            </ul>
+        </nav>
+        <main class="main-canvas" id="main">{% block content %}{% endblock %}</main>
+    </div>
+</body>
+</html>

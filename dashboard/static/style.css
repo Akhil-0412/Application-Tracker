@@ -501,3 +501,74 @@ h1:focus:not(:focus-visible), h2:focus:not(:focus-visible) { outline: none; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ==========================================================================
+   Jobs: listings and detail. Reuses the sorting-office tokens above.
+   Gate is a stamp shape + word, never colour alone: tick, dot, cross.
+   ========================================================================== */
+.view-header a, .empty a { color: var(--airmail-blue); }
+code { font: 700 0.9em var(--font-body); background: var(--paper); padding: 1px 5px; border-radius: 3px; }
+.gate--pass { --s: var(--offer); }
+.gate--review { --s: var(--assessment); }
+.gate--reject { --s: var(--rejected); }
+.gate-icon { width: 10px; height: 10px; flex-shrink: 0; background: currentColor; }
+.gate--pass .gate-icon { clip-path: polygon(0 55%, 18% 40%, 38% 62%, 82% 5%, 100% 20%, 38% 100%); }
+.gate--review .gate-icon { border-radius: 50%; }
+.gate--reject .gate-icon { clip-path: polygon(15% 0, 50% 35%, 85% 0, 100% 15%, 65% 50%, 100% 85%, 85% 100%, 50% 65%, 15% 100%, 0 85%, 35% 50%, 0 15%); }
+
+a.chip { text-decoration: none; }
+.filter-chips { display: flex; gap: 8px; }
+.job-list { background: var(--sheet); border-top: 3px solid var(--ink); }
+.job { display: flex; justify-content: space-between; gap: 24px; padding: 16px; border-bottom: 1px solid var(--rule); }
+.job-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.job-title { font-size: 20px; font-weight: 700; font-stretch: 85%; }
+.job-title a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.job-title a:hover { color: var(--airmail-blue); }
+.job-meta { font-size: 14px; color: var(--ink-2); }
+.job-meta.muted { color: var(--ink-3); }
+.job-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+.job-side .btn { flex: none; text-decoration: none; color: var(--ink); }
+.job-score { font-variant-numeric: tabular-nums; }
+.job-score strong { font: 800 24px/1 var(--font-display); }
+.reasons { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.reasons li::before { content: "Gate: "; font-weight: 700; }
+
+.job-head-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.job-head-row .btn { flex: none; text-decoration: none; color: var(--ink); }
+.job-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.job-actions .btn { flex: none; }
+.field { padding: 8px 10px; border: 1.5px solid var(--ink-3); border-radius: 3px; background: var(--sheet); max-width: 100%; }
+textarea.field, input.field { width: min(100%, 60ch); }
+.job-result { margin-top: 10px; min-height: 1.55em; font-weight: 700; }
+.job-result[data-tone="error"] { color: var(--rejected); }
+
+.match { background: var(--sheet); border-left: 4px solid var(--ink); padding: 14px 18px; margin-top: 14px; display: flex; flex-direction: column; gap: 8px; max-width: 80ch; }
+.match h3 { font-size: 20px; }
+.match h4 { font: 700 15px var(--font-body); margin-top: 6px; }
+.match-score { font-variant-numeric: tabular-nums; }
+.plain { list-style: disc; padding-left: 20px; }
+.ev { display: flex; gap: 8px; margin-top: 6px; }
+.ev-mark { font-weight: 800; }
+.ev--met { color: var(--offer); }
+.ev--missing { color: var(--rejected); }
+.ev > span:last-child { color: var(--ink); }
+.ev blockquote { margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--rule); color: var(--ink-2); font-style: italic; }
+
+.answers { display: flex; flex-direction: column; gap: 14px; max-width: 80ch; margin-top: 12px; }
+.q { border: 1px solid var(--rule); background: var(--sheet); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.q legend { font-weight: 700; padding: 0 4px; }
+.q--review { border: 1.5px solid var(--assessment); background: color-mix(in srgb, var(--assessment) 7%, var(--sheet)); }
+.q-meta { font-size: 13px; color: var(--ink-3); }
+.flag-review { color: var(--assessment); }
+.opts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px; border-top: 3px solid var(--ink); background: var(--sheet); }
+.confirm .btn { flex: none; }
+
+.jd { max-width: 72ch; margin-top: 16px; }
+.jd h3 { font-size: 18px; margin-bottom: 6px; }
+.jd p { margin-bottom: 10px; white-space: pre-line; }
+
+@media (max-width: 760px) {
+    .job { flex-direction: column; gap: 12px; }
+    .job-side { align-items: flex-start; flex-direction: row; flex-wrap: wrap; align-items: center; }
+}
