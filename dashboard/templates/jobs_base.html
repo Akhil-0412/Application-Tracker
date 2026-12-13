@@ -7,34 +7,25 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#E9ECE8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Tracker">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
     <title>{% block title %}Jobs{% endblock %} | Application Tracker</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <style>
-        .score-bar { display: inline-block; width: 120px; height: 8px; background: var(--rule); border-radius: 4px; overflow: hidden; vertical-align: middle; }
-        .score-bar > span { display: block; height: 100%; }
-        .score-bar--good > span { background: var(--offer); }
-        .score-bar--ok > span { background: var(--assessment); }
-        .score-bar--low > span { background: var(--rejected); }
-    </style>
+    <link rel="expect" href="#main" blocking="render">
+    <script src="{{ url_for('static', filename='lenis.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='motion.js') }}"></script>
 </head>
 <body data-view="jobs">
-    <a class="skip-link" href="#main">Skip to content</a>
-    <div class="airmail" aria-hidden="true"></div>
+    {% set nav_active = nav_key|default('jobs') %}{% include "_chrome.html" %}
     <div class="app-container">
-        <nav class="left-rail" aria-label="Main">
-            <div class="brand"><span class="brand-name">Application<br> tracker</span></div>
-            <ul class="rail-nav">
-                <li><a href="{{ url_for('index') }}#dashboard" class="rail-item">Overview</a></li>
-                <li><a href="{{ url_for('index') }}#applications" class="rail-item">Applications</a></li>
-                <li><a href="{{ url_for('index') }}#insights" class="rail-item">Insights</a></li>
-                <li><a href="{{ url_for('jobs') }}" class="rail-item" aria-current="page">Jobs</a></li>
-            </ul>
-        </nav>
         <main class="main-canvas" id="main">{% block content %}{% endblock %}</main>
     </div>
 </body>

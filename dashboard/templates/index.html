@@ -91,39 +91,29 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#E9ECE8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Tracker">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
     <title>Application Tracker</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='%23161A17'%3E%3Crect x='1' y='9' width='2.5' height='6'/%3E%3Crect x='5' y='6' width='2.5' height='9'/%3E%3Crect x='9' y='3' width='2.5' height='12'/%3E%3Crect x='13' y='0' width='2.5' height='15'/%3E%3C/g%3E%3C/svg%3E">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="expect" href="#main" blocking="render">
+    <script src="{{ url_for('static', filename='lenis.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='motion.js') }}"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
 </head>
 
 <body data-view="dashboard" data-panel="closed">
-    <a class="skip-link" href="#main">Skip to content</a>
-    <div class="airmail" aria-hidden="true"></div>
+    {% set nav_active = 'index' %}{% include "_chrome.html" %}
 
     <div class="app-container">
-        <nav class="left-rail" aria-label="Main">
-            <div class="brand">
-                <span class="brand-name">Application<br> tracker</span>
-            </div>
-            <ul class="rail-nav">
-                <li><a href="#dashboard" class="rail-item" data-view="viewDashboard">Overview</a></li>
-                <li><a href="#applications" class="rail-item" data-view="viewApplications">Applications</a></li>
-                <li><a href="#insights" class="rail-item" data-view="viewInsights">Insights</a></li>
-                <li><a href="{{ url_for('jobs') }}" class="rail-item" data-external>Jobs</a></li>
-            </ul>
-            <footer class="sync" aria-live="polite">
-                <p class="sync-status" data-tone="ok"><span class="sync-dot" aria-hidden="true"></span><span id="aiStatus">Loading…</span></p>
-                <p class="sync-hint" id="aiHint"></p>
-            </footer>
-        </nav>
-
         <main class="main-canvas" id="main">
 
             <!-- Overview -->
@@ -245,7 +235,7 @@
         </main>
 
         <!-- Details panel -->
-        <aside class="inspector-panel" id="inspectorPanel" aria-label="Application details">
+        <aside class="inspector-panel glass" id="inspectorPanel" data-lenis-prevent aria-label="Application details">
             <div class="inspector-empty" id="inspectorEmpty">
                 <p>Choose an application to read its emails, see its timeline or correct its status.</p>
             </div>
@@ -298,7 +288,7 @@
         </aside>
     </div>
 
-    <dialog id="emailModal" class="modal" aria-labelledby="emailModalTitle">
+    <dialog id="emailModal" class="modal glass" data-lenis-prevent aria-labelledby="emailModalTitle">
         <div class="modal-content">
             <div class="modal-header">
                 <h2 id="emailModalTitle">Email thread</h2>
@@ -676,7 +666,7 @@
             s.apps.forEach(a => { const d = parseDate(a.applied_date); if (d && buckets.has(dayKey(d))) buckets.set(dayKey(d), buckets.get(dayKey(d)) + 1); });
             const values = [...buckets.values()];
             $('velocityChart').setAttribute('aria-label', `${plural(values.reduce((x, y) => x + y, 0), 'application')} sent in the last ${s.rangeDays} days`);
-            const ink = css('--ink');
+            const ink = css('--accent');
             charts.velocity = new Chart($('velocityChart'), {
                 type: 'bar',
                 data: { labels, datasets: [{ data: values, backgroundColor: ink, borderRadius: 1, maxBarThickness: 18 }] },

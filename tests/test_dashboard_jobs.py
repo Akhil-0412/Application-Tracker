@@ -193,3 +193,60 @@ def test_run_batch_sqlite():
     c = sqlite3.connect(":memory:")
     cur = run_batch(c, [("CREATE TABLE t (a)", ()), ("INSERT INTO t VALUES (?)", (1,)), ("SELECT a FROM t", ())])
     assert cur[2].fetchall() == [(1,)]
+
+
+# ---- Resumes page: lists metadata, downloads the PDF as an attachment ----
+PDF = b"%PDF-1.4 fake resume bytes"
+AUTH = {"Authorization": "Basic " + __import__("base64").b64encode(b"u:pw").decode()}
+
+
+@pytest.fixture
+def resumes(client):
+    for rid, name in (("ai_engineer_A", "Akhileshwar_Sanathana_AI_Engineer_A.pdf"), ("blend_B", "Akhileshwar_Sanathana_Blend_B.pdf"),
+                      ("ml_engineer_A", "Akhileshwar_Sanathana_ML_Engineer_A.pdf")):
+        dash._write("INSERT INTO resume_files VALUES (?,?,?,?)", (rid, name, PDF, "2026-12-01T10:00:00Z"))
+    return client
+
+
+def test_resumes_list_groups_by_track_and_skips_blob(resumes, monkeypatch):
+    sqls = []
+    real = dash._rows
+    monkeypatch.setattr(dash, "_rows", lambda sql, params=(): sqls.append(sql) or real(sql, params))
+    html = resumes.get("/resumes").get_data(as_text=True)
+    assert html.index("AI engineer") < html.index("ML engineer") < html.index("Blend")  # track order, not alphabetical
+    assert "Akhileshwar_Sanathana_Blend_B.pdf" in html and "/resumes/ai_engineer_A/download" in html and "Version B" in html
+    assert sqls and all("pdf" not in q.lower() for q in sqls) and "fake resume bytes" not in html
+
+
+def test_resume_download_is_attachment(resumes):
+    r = resumes.get("/resumes/ml_engineer_A/download")
+    assert r.status_code == 200 and r.data == PDF and r.mimetype == "application/pdf"
+    assert "attachment" in r.headers["Content-Disposition"] and "ML_Engineer_A.pdf" in r.headers["Content-Disposition"]
+    assert resumes.get("/resumes/nope/download").status_code == 404
+
+
+def test_resumes_table_missing_is_graceful(client, monkeypatch):
+    def boom(*a, **k):
+        raise sqlite3.OperationalError("no such table: resume_files")  # SCHEMA now creates it; simulate DB trouble
+    monkeypatch.setattr(dash, "_rows", boom)
+    r = client.get("/resumes")
+    assert r.status_code == 200 and "Resumes are not available yet" in r.get_data(as_text=True)
+    assert client.get("/resumes/ai_engineer_A/download").status_code == 404
+
+
+def test_resumes_empty_table(client):
+    assert "No resumes uploaded yet" in client.get("/resumes").get_data(as_text=True)
+
+
+def test_resumes_require_auth(resumes, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "pw")
+    assert resumes.get("/resumes").status_code == 401
+    assert resumes.get("/resumes/ml_engineer_A/download").status_code == 401
+    assert resumes.head("/resumes/ml_engineer_A/download").status_code == 401
+    assert resumes.get("/resumes/ml_engineer_A/download", headers=AUTH).status_code == 200
+
+
+def test_turso_cursor_decodes_blob():
+    from src.turso_client import TursoCursor
+    cur = TursoCursor({"cols": [{"name": "pdf"}], "rows": [[{"type": "blob", "base64": "JVBERi0"}]]})  # unpadded, as Hrana sends it
+    assert cur.fetchall()[0]["pdf"] == b"%PDF-"
