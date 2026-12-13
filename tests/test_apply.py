@@ -2,6 +2,7 @@
 
 import http.server
 import json
+import re
 import threading
 from functools import partial
 from pathlib import Path
@@ -44,7 +45,7 @@ def env(tmp_path, monkeypatch, server):
     POSTS.clear()
     from src.applier.db import connect
     with connect() as c:
-        for lid, page in [("gh", "greenhouse.html"), ("lv", "lever.html"), ("cap", "captcha.html")]:
+        for lid, page in [("gh", "greenhouse.html"), ("lv", "lever.html"), ("lw", "lever_widgets.html"), ("cap", "captcha.html")]:
             c.execute("INSERT INTO listings (id, title, company, apply_url) VALUES (?,?,?,?)", (lid, "Role", "Acme", f"{server}/{page}"))
         c.execute("INSERT INTO listings (id, title, company, apply_url) VALUES ('li','Role','Acme','https://www.linkedin.com/jobs/view/1')")
         c.commit()
@@ -80,6 +81,14 @@ def test_lever_dry_run(env):
     sp = by["Will you now or in the future require visa sponsorship?"]
     assert (sp.type, sp.options, sp.assumed_answer, sp.needs_review) == ("radio", ["Yes", "No"], "No", True)
     assert "Additional information" in by and by["LinkedIn URL"].assumed_answer.startswith("https://www.linkedin.com")
+
+
+def test_labels_exclude_widget_text(env):
+    apply, pdf = env
+    _, qs = apply.dry_run("lw", pdf)
+    labels = [q.label for q in qs]
+    assert labels[:2] == ["Resume/CV", "Current location"], labels
+    assert all(not re.search(r"attach|analyz|no location|loading|success", l, re.I) for l in labels), labels
 
 
 def test_captcha_needs_user(env):

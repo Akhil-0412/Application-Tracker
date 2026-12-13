@@ -3,8 +3,14 @@
   const vis = e => { if (!e) return false; const r = e.getBoundingClientRect(), s = getComputedStyle(e);
     return s.visibility !== 'hidden' && s.display !== 'none' && r.width > 0 && r.height > 0; };
   const sq = t => (t || '').replace(/[\s ]+/g, ' ').trim();
-  const textOf = e => { const c = e.cloneNode(true);
-    c.querySelectorAll('input,select,textarea,button,svg,script,style,ul').forEach(x => x.remove()); return sq(c.textContent); };
+  // Question text only: a nested .application-label/legend wins; otherwise strip widget/status nodes structurally.
+  const WIDGET = 'input,select,textarea,button,svg,script,style,ul,[role=status],[role=alert],[role=listbox],[aria-live],[hidden],[aria-hidden=true],.application-field,.loading,[class*=loading],[class*=spinner],[class*=upload],[class*=dropdown]';
+  const textOf = e => {
+    const q = e.querySelector('legend,.application-label'); if (q && q !== e) e = q;
+    const c = e.cloneNode(true); c.querySelectorAll(WIDGET).forEach(x => x.remove());
+    // fallback for text-only widget noise that carries no marker
+    const full = sq(c.textContent), cut = full.replace(/\s*(attach\s+\S+|analy[sz]ing\s+\w+|no\s+\w+\s+found|loading)\W*$/i, '').trim();
+    return cut || full; };
   const labelOf = el => {
     let t = '';
     if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t = textOf(l); }
