@@ -89,3 +89,5 @@ def test_turso_blob_params_and_results_are_real_bytes():
     assert arg["type"] == "blob"
     cur = TursoCursor({"cols": [{"name": "pdf"}], "rows": [[{"type": "blob", "base64": arg["base64"]}]]})
     assert cur.fetchone()[0] == raw
+    unpadded = TursoCursor({"cols": [{"name": "pdf"}], "rows": [[{"type": "blob", "base64": arg["base64"].rstrip("=")}]]})
+    assert unpadded.fetchone()[0] == raw  # Turso returns base64 without padding

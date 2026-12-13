@@ -27,7 +27,7 @@ class TursoCursor:
                 elif col_obj["type"] == "integer":
                     parsed_row.append(int(col_obj["value"]))
                 elif col_obj["type"] == "blob":  # Hrana wire format is base64; the column holds real bytes
-                    parsed_row.append(base64.b64decode(col_obj["base64"]))
+                    parsed_row.append(base64.b64decode(col_obj["base64"] + "=" * (-len(col_obj["base64"]) % 4)))  # server omits padding
                 elif col_obj["type"] == "float":
                     parsed_row.append(float(col_obj["value"]))
                 else:
