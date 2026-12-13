@@ -64,8 +64,9 @@ MID_WORDS = re.compile(r"mid[- ](?:level|senior)|intermediate|\bmid\b", re.I)
 
 # Backstop for the parser prompt: soft/generic items and degree class can't be evidenced by a verbatim quote.
 SOFT = re.compile(r"communicat|team ?work|team player|attention to detail|passion|enthusias|self[- ]motivat|curious|curiosity|proactive"
-                  r"|interpersonal|work independently|fast[- ]paced|collaborat|growth mindset|problem[- ]solving"
-                  r"|\b2[:.][12]\b|first[- ]class|upper[- ]second|\b1st\b", re.I)
+                  r"|interpersonal|work independently|fast[- ]paced|growth mindset|problem[- ]solving"
+                  r"|(?:degree|honours|class)\W.{0,30}(?:\b2[:.][12]\b|first[- ]class|upper[- ]second|\b1st\b)"
+                  r"|(?:\b2[:.][12]\b|first[- ]class|upper[- ]second|\b1st\b).{0,30}(?:degree|honours|class)", re.I)
 
 
 def split_soft(items: list[str]) -> tuple[list[str], list[str]]:

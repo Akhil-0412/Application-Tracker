@@ -10,7 +10,7 @@ from src.applier.match import parse_resumes, score_listing
 from src.applier.match import judge as J
 from src.applier.match.jd import parse_jd, regex_pass
 from src.applier.match.text import extract_text, quote_ok, scrub
-from src.applier.models import JDProfile
+from src.applier.models import JDProfile, MatchResult
 from tests.fixtures import calibration as C
 
 FIX = Path(__file__).parent / "fixtures"
@@ -358,3 +358,37 @@ def test_soft_requirements_and_degree_class_become_context():
     keep, soft = split_soft(["Python", "Strong communication skills", "2:1 degree or above", "Passion for AI",
                              "Attention to detail", "PyTorch", "First-class honours"])
     assert keep == ["Python", "PyTorch"] and len(soft) == 5
+
+
+def _two_judges(monkeypatch, second):
+    def fake(messages, tier="fast", exclude=()):
+        if exclude:
+            if second is None:
+                raise RuntimeError("All LLM providers failed")
+            return second, "tokenrouter"
+        return {"requirements": [{"id": "M1", "met": False}, {"id": "N1", "met": False}]}, "gemini"  # first judge scores 0
+    monkeypatch.setattr(llm, "chat_json", fake)
+
+
+def test_zero_then_second_judge_error_is_none(monkeypatch):
+    _two_judges(monkeypatch, None)
+    assert J.judge(_jd(["Python"], ["Docker"]), _profiles()["ml_engineer"]).score is None
+
+
+def test_both_judges_zero_is_zero(monkeypatch):
+    _two_judges(monkeypatch, {"requirements": [{"id": "M1", "met": False}, {"id": "N1", "met": False}]})
+    assert J.judge(_jd(["Python"], ["Docker"]), _profiles()["ml_engineer"]).score == 0
+
+
+def test_none_score_does_not_overwrite_existing_row(env, monkeypatch):
+    parse_resumes(FIX)
+    p = C.build()[0]
+    env.execute("INSERT INTO listings (id, title, company, apply_url, description) VALUES (?,?,?,?,?)",
+                (p["id"], "t", "c", "http://x", p["text"]))
+    score_listing(p["id"])
+    before = env.execute("SELECT resume_id, score FROM match_results ORDER BY resume_id").fetchall()
+    monkeypatch.setattr(J, "judge", lambda jd, r, d="": MatchResult(
+        listing_id=jd.listing_id, resume_id=r.resume_id, score=None, evidence=[], missing=[], suggestions=[],
+        chance="low", chance_reasons=["judging failed"]))
+    score_listing(p["id"])
+    assert env.execute("SELECT resume_id, score FROM match_results ORDER BY resume_id").fetchall() == before

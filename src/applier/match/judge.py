@@ -126,14 +126,18 @@ def judge(jd: JDProfile, resume: ResumeProfile, description: str = "") -> MatchR
             g2 = grade(jd, resume, run_judge(jd, resume, exclude=(p1,), tier="smart")[0])  # malformed answers raise inside run_judge
             s1, s2 = g["score"], g2["score"]
             disagree = abs(s1 - s2) > 10
-            if s1 == 0 or s2 == 0:  # a lone 0 is a quote-match glitch, not a verdict
+            if s1 == 0 and s2 == 0:
+                score = 0
+            elif s1 == 0 or s2 == 0:  # a lone 0 is a quote-match glitch, not a verdict
                 score = max(s1, s2)
             else:
                 score = round((s1 + s2) / 2)
             if s2 > s1:
                 g = g2  # show the evidence of the judge whose score is closer to the final (higher one)
         except (RuntimeError, ValueError, AttributeError):
-            pass  # no second provider available: keep single judge
+            if score == 0:  # a lone 0 is unconfirmed: failure, not a verdict
+                return MatchResult(listing_id=jd.listing_id, resume_id=resume.resume_id, score=None, evidence=[], missing=[],
+                                   suggestions=[], chance="low", chance_reasons=["judging failed (second judge unavailable after a 0); retry"])
     level, why = chance(jd, score, description)
     if jd.low_confidence:
         why.append("low confidence: the posting lists no clear requirements, so the score is indicative only")
