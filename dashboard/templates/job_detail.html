@@ -13,9 +13,10 @@
 <section class="view-section" aria-labelledby="hJob" data-listing="{{ listing.id }}" id="jobRoot"
          data-run="{{ run.run_id if run else '' }}">
     <header class="view-header">
-        <p><a href="{{ url_for('jobs') }}">Back to jobs</a></p>
+        <p><a class="back-link" href="{{ url_for('jobs') }}"><svg aria-hidden="true" viewBox="0 0 12 20" width="12" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 2 10l8 8"/></svg>Jobs</a></p>
+        <p class="job-company">{{ listing.company }}</p>
         <h1 id="hJob" tabindex="-1">{{ listing.title }}</h1>
-        <p class="view-sub">{{ listing.company }}{% if listing.location %}, {{ listing.location }}{% endif %}, posted <time>{{ listing.ago }}</time>, via {{ listing.source }}</p>
+        <p class="view-sub">{% if listing.location %}{{ listing.location }}, {% endif %}posted <time>{{ listing.ago }}</time>, via {{ listing.source }}</p>
         <p class="job-head-row">
             <span class="badge gate gate--{{ listing.gate }}"><span class="gate-icon" aria-hidden="true"></span>{{ {'pass': 'Pass', 'review': 'Review', 'reject': 'Reject'}.get(listing.gate, listing.gate) }}</span>
             {% if listing.url_ok %}<a class="btn btn--quiet" href="{{ listing.apply_url }}" target="_blank" rel="noopener noreferrer">Open apply link<span class="visually-hidden"> (opens in new tab)</span></a>{% endif %}

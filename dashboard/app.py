@@ -12,7 +12,9 @@ from pathlib import Path
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from flask import Flask, Response, render_template, jsonify, request
+import io
+
+from flask import Flask, Response, render_template, jsonify, request, send_file
 from src.db_client import DBClient
 from src.junk_filter import JunkFilter
 from src.status_tracker import StatusTracker
@@ -377,6 +379,46 @@ def job_detail(listing_id):
     return render_template(
         "job_detail.html", listing=listing, sections=jd_sections(listing.get("description")),
         matches=matches, run=run, questions=questions, run_state=status, always_review=ALWAYS_REVIEW)
+
+
+RESUME_TRACKS = (("ai_engineer", "AI engineer"), ("ml_engineer", "ML engineer"), ("data_science", "Data science"), ("blend", "Blend"))
+
+
+@app.route("/resumes")
+def resumes():
+    """CV PDFs by track. Lists metadata only: the pdf blob is read by the download route alone."""
+    unavailable = False
+    try:
+        rows = _rows("SELECT resume_id, filename, uploaded_at FROM resume_files ORDER BY resume_id")
+    except Exception as e:  # table not created yet, or the DB is down: show an empty state, not a 500
+        print(f"resume list failed: {type(e).__name__}")
+        rows, unavailable = [], True
+    labels = dict(RESUME_TRACKS)
+    by_track = {}
+    for r in rows:
+        track, _, variant = str(r["resume_id"]).rpartition("_")
+        r["variant"] = variant or r["resume_id"]
+        r["uploaded"] = (r.get("uploaded_at") or "")[:10]
+        by_track.setdefault(track, []).append(r)
+    order = [t for t, _ in RESUME_TRACKS if t in by_track] + [t for t in by_track if t not in labels]
+    groups = [(labels.get(t) or t.replace("_", " ").capitalize(), by_track[t]) for t in order]
+    return render_template("resumes.html", groups=groups, total=len(rows), unavailable=unavailable and not rows, nav_key="resumes")
+
+
+@app.route("/resumes/<resume_id>/download")
+def resume_download(resume_id):
+    try:
+        rows = _rows("SELECT filename, pdf FROM resume_files WHERE resume_id = ?", (resume_id,))
+    except Exception as e:  # never log the row: it holds the pdf bytes
+        print(f"resume download failed: {type(e).__name__}")
+        rows = []
+    pdf = rows[0]["pdf"] if rows else None
+    if not isinstance(pdf, (bytes, bytearray)) or not pdf:
+        return Response("Resume not found", 404)
+    resp = send_file(io.BytesIO(pdf), mimetype="application/pdf", as_attachment=True,
+                     download_name=rows[0]["filename"] or f"{resume_id}.pdf", max_age=0)
+    resp.headers["Cache-Control"] = "private, no-store"
+    return resp
 
 
 def _unavailable(module):

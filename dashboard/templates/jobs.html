@@ -6,9 +6,9 @@
         <h1 id="hJobs">Jobs</h1>
         <p class="view-sub">{{ listings|length }} shown, best match first</p>
     </header>
-    <nav class="filter-chips" aria-label="Score">
+    <nav class="segmented seg" aria-label="Score">
         {% for key, label in tabs %}
-        <a class="chip" href="{{ url_for('jobs', tab=key) }}"{% if key == tab %} aria-current="page" aria-pressed="true"{% endif %}>{{ label }} <span class="chip-count">{{ counts[key] }}</span></a>
+        <a class="seg-item" href="{{ url_for('jobs', tab=key) }}"{% if key == tab %} aria-current="page"{% endif %}><span>{{ label }}</span> <span class="chip-count">{{ counts[key] }}</span></a>
         {% endfor %}
     </nav>
     {% if sites|length > 1 or site %}
@@ -25,9 +25,9 @@
         <p class="empty-body">{% if not counts.values()|sum %}Run <code>python -m src.applier.search.run</code> to find fresh roles, then reload this page.{% elif tab == 'strong' %}Nothing scores 80% or more yet; {{ counts['below'] }} below 80% and {{ counts['unscored'] }} not scored.{% else %}Try another tab or site.{% endif %}</p>
     </div>
     {% else %}
-    <ul class="job-rows">
+    <ul class="job-rows glass">
         {% for l in listings %}
-        <li>
+        <li style="--i: {{ loop.index0 }}">
             <a class="job-row" href="{{ url_for('job_detail', listing_id=l.id) }}">
                 <span class="jr-company">{{ l.company }}</span>
                 <span class="jr-role">{{ l.title }}</span>
