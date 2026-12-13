@@ -1,41 +1,40 @@
 {% extends "jobs_base.html" %}
 {% from "jobs_base.html" import score_bar %}
-{%- macro gate_badge(gate) -%}
-<span class="badge gate gate--{{ gate }}"><span class="gate-icon" aria-hidden="true"></span>{{ {'pass': 'Pass', 'review': 'Review', 'reject': 'Reject'}.get(gate, gate) }}</span>
-{%- endmacro -%}
 {% block content %}
 <section class="view-section" aria-labelledby="hJobs">
     <header class="view-header">
         <h1 id="hJobs">Jobs</h1>
-        <p class="view-sub">{{ listings|length }} shown, best match first{% if hidden and not show_rejected %}; {{ hidden }} rejected hidden{% endif %}</p>
+        <p class="view-sub">{{ listings|length }} shown, best match first</p>
     </header>
-    <div class="filter-chips">
-        {% if show_rejected %}
-        <a class="chip" href="{{ url_for('jobs') }}">Hide rejected</a>
-        {% else %}
-        <a class="chip" href="{{ url_for('jobs', rejected=1) }}">Show rejected</a>
-        {% endif %}
-    </div>
+    <nav class="filter-chips" aria-label="Score">
+        {% for key, label in tabs %}
+        <a class="chip" href="{{ url_for('jobs', tab=key) }}"{% if key == tab %} aria-current="page" aria-pressed="true"{% endif %}>{{ label }} <span class="chip-count">{{ counts[key] }}</span></a>
+        {% endfor %}
+    </nav>
+    {% if sites|length > 1 or site %}
+    <nav class="filter-chips site-chips" aria-label="Job site">
+        <a class="chip" href="{{ url_for('jobs', tab=tab) }}"{% if not site %} aria-pressed="true"{% endif %}>All sites</a>
+        {% for name, (host, n) in sites %}
+        <a class="chip" href="{{ url_for('jobs', tab=tab, site=name) }}"{% if name == site %} aria-pressed="true"{% endif %}><img class="site-icon" src="https://www.google.com/s2/favicons?domain={{ host|urlencode }}&amp;sz=32" alt="" width="16" height="16" loading="lazy">{{ name }} <span class="chip-count">{{ n }}</span></a>
+        {% endfor %}
+    </nav>
+    {% endif %}
     {% if not listings %}
     <div class="empty" role="status">
-        <p class="empty-title">No jobs to show</p>
-        <p class="empty-body">Run <code>python -m src.applier.search.run</code> to find fresh roles, then reload this page.{% if hidden %} {{ hidden }} rejected listings are hidden; use Show rejected to see them.{% endif %}</p>
+        <p class="empty-title">No jobs here</p>
+        <p class="empty-body">{% if not counts.values()|sum %}Run <code>python -m src.applier.search.run</code> to find fresh roles, then reload this page.{% elif tab == 'strong' %}Nothing scores 80% or more yet; {{ counts['below'] }} below 80% and {{ counts['unscored'] }} not scored.{% else %}Try another tab or site.{% endif %}</p>
     </div>
     {% else %}
-    <ul class="job-list">
+    <ul class="job-rows">
         {% for l in listings %}
-        <li class="job">
-            <div class="job-main">
-                <h2 class="job-title"><a href="{{ url_for('job_detail', listing_id=l.id) }}">{{ l.title }}</a></h2>
-                <p class="job-meta">{{ l.company }}{% if l.location %}, {{ l.location }}{% endif %}</p>
-                <p class="job-meta muted"><time{% if l.posted_at %} datetime="{{ l.posted_at }}"{% endif %}>{{ l.ago }}</time>, via {{ l.source }}</p>
-                {% if l.gate_reasons %}<ul class="reasons">{% for r in l.gate_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
-            </div>
-            <div class="job-side">
-                {{ gate_badge(l.gate) }}
-                <p class="job-score">{{ score_bar(l.best.score if l.best else none) }}{% if l.best %} <span class="muted">{{ l.best.resume_id }}, {{ l.best.chance }} chance</span>{% endif %}</p>
-                {% if l.url_ok %}<a class="btn btn--quiet" href="{{ l.apply_url }}" target="_blank" rel="noopener noreferrer">Apply link<span class="visually-hidden"> for {{ l.title }} (opens in new tab)</span></a>{% endif %}
-            </div>
+        <li>
+            <a class="job-row" href="{{ url_for('job_detail', listing_id=l.id) }}">
+                <span class="jr-company">{{ l.company }}</span>
+                <span class="jr-role">{{ l.title }}</span>
+                <span class="jr-site"><img class="site-icon" src="https://www.google.com/s2/favicons?domain={{ l.site_host|urlencode }}&amp;sz=32" alt="" width="16" height="16" loading="lazy">{{ l.site }}</span>
+                <time class="jr-ago"{% if l.posted_at %} datetime="{{ l.posted_at }}"{% endif %}>{{ l.ago }}</time>
+                <span class="jr-score">{{ score_bar(l.best.score if l.best else none) }}</span>
+            </a>
         </li>
         {% endfor %}
     </ul>
