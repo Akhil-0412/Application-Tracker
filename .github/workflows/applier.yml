@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-applier.txt
       - name: Search and score (never applies)
         env:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
