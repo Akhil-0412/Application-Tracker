@@ -1,4 +1,4 @@
-"""One LLM entry point with provider fallback: Gemini -> TokenRouter -> GitHub Models -> OpenRouter -> Groq (all OpenAI-compatible)."""
+"""One LLM entry point with provider fallback: Gemini -> TokenRouter -> OpenRouter -> Groq (all OpenAI-compatible)."""
 
 import json
 import os
@@ -13,8 +13,6 @@ PROVIDERS = [
      "gemini-3.8-flash", "gemini-3.5-flash-lite"),
     ("tokenrouter", "https://api.tokenrouter.com/v1", "TOKEN_ROUTER_API_KEY",
      "deepseek/deepseek-v4.1-flash-1017-free", "deepseek/deepseek-v4.1-flash-1017-free"),
-    # free with any GitHub account (Actions: GITHUB_TOKEN + permissions models: read); free tier caps output at 4k tokens
-    ("github", "https://models.github.ai/inference", "GITHUB_TOKEN", "openai/gpt-4.1-mini", "openai/gpt-4.1-nano"),
     ("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY",
      "nvidia/nemotron-3-ultra-550b-a55b:free", "meta/muse-ember-1.1:free"),
     ("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY",
