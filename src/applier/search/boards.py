@@ -77,8 +77,8 @@ _CLOSED = re.compile(r"job is ooo|it'?s not here|^\W*expired\b|\bexpired\s*\n|ap
 
 
 def is_closed(text: str) -> bool:
-    """Dead/expired posting markers in an extracted page. shortcut: regex on the first 1500 chars, upgrade if false hits show up."""
-    return bool(_CLOSED.search((text or "")[:1500]))
+    """Dead/expired posting markers in an extracted page. shortcut: regex on the first+last 1500 chars, upgrade if false hits show up."""
+    return bool(_CLOSED.search((text or "")[:1500] + "\n" + (text or "")[-1500:]))
 
 
 def resolve_apply_link(text: str) -> str | None:
