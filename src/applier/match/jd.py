@@ -10,12 +10,12 @@ from .text import ask_json
 SYSTEM = """JD_PARSE. Split a job description into requirements. Return JSON:
 {"must_haves": [str], "nice_to_haves": [str], "seniority": "intern|graduate|junior|associate|mid|senior",
 "years_required": number|null, "sponsorship": "offered|not_offered|unknown", "salary": str|null,
-"work_mode": "remote|hybrid|onsite"|null}
+"work_mode": "remote|hybrid|onsite"|null, "context": [str]}
 must_haves = explicitly required (essential, must, required). nice_to_haves = desirable/bonus/preferred.
-Each item is one short atomic skill or qualification, max 12 words. Do not invent requirements. Hints from regex are given.
+Each item is one short atomic skill or qualification, max 12 words. Do not invent requirements. Put soft skills (communication, teamwork, attention to detail), degree class (2:1, first) and generic traits (passion, curiosity, motivation) in "context", NOT in must_haves or nice_to_haves: a resume cannot evidence them by quote. Hints from regex are given.
 If the text has no explicit requirements section, list as must_haves the skills, degree or interests the role clearly asks for or targets (e.g. "ideally you will have ...", the focus areas); never return an empty must_haves.
 seniority: "mid" ONLY if the text asks for mid-level or years of experience; a role with no stated experience requirement, or that welcomes people just starting out, is "junior" (or "graduate"/"intern" when stated)."""
-JD_VERSION = 2  # bump to re-parse cached profiles after a parser fix
+JD_VERSION = 3  # bump to re-parse cached profiles after a parser fix
 
 # "N years" counts only when tied to an experience requirement; lower bound of ranges ("3-5 years" -> 3).
 YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:(?:to|-|–)\s*\d+\s*)?years?(?:['’]s?)?(?!\w)", re.I)
@@ -62,6 +62,16 @@ def regex_pass(text: str) -> dict:
 MID_WORDS = re.compile(r"mid[- ](?:level|senior)|intermediate|\bmid\b", re.I)
 
 
+# Backstop for the parser prompt: soft/generic items and degree class can't be evidenced by a verbatim quote.
+SOFT = re.compile(r"communicat|team ?work|team player|attention to detail|passion|enthusias|self[- ]motivat|curious|curiosity|proactive"
+                  r"|interpersonal|work independently|fast[- ]paced|collaborat|growth mindset|problem[- ]solving"
+                  r"|\b2[:.][12]\b|first[- ]class|upper[- ]second|\b1st\b", re.I)
+
+
+def split_soft(items: list[str]) -> tuple[list[str], list[str]]:
+    return [x for x in items if not SOFT.search(x)], [x for x in items if SOFT.search(x)]
+
+
 def _as_list(x):
     return x if isinstance(x, list) else []
 
@@ -89,6 +99,9 @@ def parse_jd(listing_id: str, text: str, conn) -> JDProfile:
     yrs = hints["years_required"] if hints["years_required"] is not None else parsed.get("years_required")
     musts = [str(x) for x in _as_list(parsed.get("must_haves")) if str(x).strip()]
     nices = [str(x) for x in _as_list(parsed.get("nice_to_haves")) if str(x).strip()]
+    musts, soft_m = split_soft(musts)
+    nices, soft_n = split_soft(nices)
+    context = soft_m + soft_n + [str(x) for x in _as_list(parsed.get("context")) if str(x).strip()]
     low = not musts
     if low:  # JD truly states no requirements: promote the stated interests, flag it, never score it 0
         musts, nices = nices[:3] or ["Relevant background for the role described"], nices[3:]
@@ -96,7 +109,7 @@ def parse_jd(listing_id: str, text: str, conn) -> JDProfile:
         sen = "junior"  # "mid" without a years requirement or mid-level wording is a guess, not evidence
     jd = JDProfile(
         listing_id=listing_id, low_confidence=low,
-        must_haves=musts,
+        must_haves=musts, context=context,
         nice_to_haves=nices,
         seniority=sen if sen in SENIORITY else "junior",
         years_required=float(yrs) if isinstance(yrs, (int, float)) else None,

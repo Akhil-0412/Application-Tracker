@@ -1,3 +1,5 @@
+import base64
+
 import requests
 
 _SESSION = requests.Session()  # shared: keep-alive avoids a TLS handshake per statement
@@ -24,6 +26,8 @@ class TursoCursor:
                     parsed_row.append(None)
                 elif col_obj["type"] == "integer":
                     parsed_row.append(int(col_obj["value"]))
+                elif col_obj["type"] == "blob":  # Hrana wire format is base64; the column holds real bytes
+                    parsed_row.append(base64.b64decode(col_obj["base64"]))
                 elif col_obj["type"] == "float":
                     parsed_row.append(float(col_obj["value"]))
                 else:
@@ -52,6 +56,8 @@ class TursoConnection:
                 args.append({"type": "null"})
             elif isinstance(p, int):
                 args.append({"type": "integer", "value": str(p)})
+            elif isinstance(p, (bytes, bytearray)):
+                args.append({"type": "blob", "base64": base64.b64encode(p).decode()})
             elif isinstance(p, float):
                 args.append({"type": "float", "value": p})
             else:

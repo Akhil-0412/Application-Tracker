@@ -1,4 +1,5 @@
-"""Judge: score = 70*must_met/total + 30*nice_met/total. A requirement is met only with a verbatim resume quote."""
+"""Judge: score = 70*must_met/total + 30*nice_met/total. A requirement is met only with a verbatim resume quote.
+Two judges: scores are averaged (not min); a judge scoring 0 while the other does not is a glitch and ignored."""
 
 import json
 import re
@@ -114,26 +115,30 @@ def chance(jd: JDProfile, score: int, description: str = "") -> tuple[str, list[
 def judge(jd: JDProfile, resume: ResumeProfile, description: str = "") -> MatchResult:
     try:
         out1, p1 = run_judge(jd, resume)
-    except RuntimeError:  # no provider gave a usable answer: report it instead of failing every resume
-        return MatchResult(listing_id=jd.listing_id, resume_id=resume.resume_id, score=0, evidence=[], missing=[],
+    except RuntimeError:  # no provider gave a usable answer: score is None (failure), never 0
+        return MatchResult(listing_id=jd.listing_id, resume_id=resume.resume_id, score=None, evidence=[], missing=[],
                            suggestions=[], chance="low", chance_reasons=["judging failed (no usable LLM answer); retry"])
     g = grade(jd, resume, out1)
-    disagree = False
-    # The second judge can only lower the score, so skip it when the outcome cannot change: first score below the
-    # medium-chance band (60), or a seniority cap already forces "low".
-    if g["score"] >= 60 and not seniority_mismatch(jd):
+    disagree, score = False, g["score"]
+    # A seniority cap already forces "low", so skip the second judge there.
+    if not seniority_mismatch(jd):
         try:
-            g2 = grade(jd, resume, run_judge(jd, resume, exclude=(p1,), tier="smart")[0])  # strict second opinion only when it can matter  # malformed answers raise inside run_judge
-            disagree = abs(g["score"] - g2["score"]) > 10
-            if g2["score"] < g["score"]:
-                g = g2
+            g2 = grade(jd, resume, run_judge(jd, resume, exclude=(p1,), tier="smart")[0])  # malformed answers raise inside run_judge
+            s1, s2 = g["score"], g2["score"]
+            disagree = abs(s1 - s2) > 10
+            if s1 == 0 or s2 == 0:  # a lone 0 is a quote-match glitch, not a verdict
+                score = max(s1, s2)
+            else:
+                score = round((s1 + s2) / 2)
+            if s2 > s1:
+                g = g2  # show the evidence of the judge whose score is closer to the final (higher one)
         except (RuntimeError, ValueError, AttributeError):
             pass  # no second provider available: keep single judge
-    level, why = chance(jd, g["score"], description)
+    level, why = chance(jd, score, description)
     if jd.low_confidence:
         why.append("low confidence: the posting lists no clear requirements, so the score is indicative only")
     if disagree:
-        why.append("judges disagreed by >10 points; lower score used")
-    return MatchResult(listing_id=jd.listing_id, resume_id=resume.resume_id, score=g["score"],
+        why.append("judges disagreed by >10 points; scores averaged")
+    return MatchResult(listing_id=jd.listing_id, resume_id=resume.resume_id, score=score,
                        evidence=g["evidence"], missing=g["missing"], suggestions=g["suggestions"],
                        chance=level, chance_reasons=why, judges_disagree=disagree)

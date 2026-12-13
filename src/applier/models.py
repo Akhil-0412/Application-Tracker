@@ -31,6 +31,7 @@ class JDProfile(BaseModel):
     salary: Optional[str] = None
     work_mode: Optional[str] = None          # remote | hybrid | onsite
     low_confidence: bool = False             # JD stated no real requirements: score is indicative only
+    context: list[str] = []                  # soft skills / degree class / generic traits: shown, never scored
 
 
 class ResumeProfile(BaseModel):
@@ -54,7 +55,7 @@ class MatchResult(BaseModel):
     """Judge output for one listing x resume (owner: B)."""
     listing_id: str
     resume_id: str
-    score: int                               # 0-100, calibrated; 80 = apply threshold
+    score: Optional[int] = None              # 0-100, calibrated; 80 = apply threshold; None = judging failed (not a 0)
     evidence: list[Evidence]
     missing: list[str]
     suggestions: list[str]                   # honest rephrasing only, never invented experience

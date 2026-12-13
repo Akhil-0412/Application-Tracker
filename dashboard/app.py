@@ -359,7 +359,7 @@ def job_detail(listing_id):
     if not rows:
         return render_template("job_detail.html", listing=None), 404
     listing = _listing(rows[0])
-    matches = sorted((_json(r["data"], {}) for r in match_rows), key=lambda m: -m.get("score", 0))
+    matches = sorted((_json(r["data"], {}) for r in match_rows), key=lambda m: -(m.get("score") or 0))
     run = runs[0] if runs else None
     questions, status = [], {"status": "none", "message": ""}
     if run:

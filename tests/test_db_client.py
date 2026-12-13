@@ -80,3 +80,12 @@ def test_turso_execute_many_is_one_post(monkeypatch):
     reqs = post.call_args.kwargs["json"]["requests"]
     assert [r["type"] for r in reqs] == ["execute"] * 3 + ["close"]
     assert reqs[1]["stmt"]["args"] == [{"type": "text", "value": "s"}]
+
+
+def test_turso_blob_params_and_results_are_real_bytes():
+    from src.turso_client import TursoConnection, TursoCursor
+    raw = b"%PDF-1.4\x00\xff\xfe"
+    arg = TursoConnection._args([raw])[0]
+    assert arg["type"] == "blob"
+    cur = TursoCursor({"cols": [{"name": "pdf"}], "rows": [[{"type": "blob", "base64": arg["base64"]}]]})
+    assert cur.fetchone()[0] == raw
