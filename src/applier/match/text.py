@@ -63,12 +63,14 @@ def norm(s: str) -> str:
 
 def quote_ok(quote: str, raw_text: str) -> bool:
     """A quote counts only if it is a real substring of the resume (normalised)."""
-    q = norm(quote)
-    if q in STOP or len(q.split()) > 40:
+    hay = f" {norm(raw_text)} "
+    parts = [norm(x) for x in re.split(r"\.{3}|\u2026", quote)]  # models elide with "...": every fragment must still be verbatim
+    parts = [q for q in parts if q]
+    if not parts or any(q in STOP for q in parts) or sum(len(q.split()) for q in parts) > 40:
         return False
-    return bool(q) and f" {q} " in f" {norm(raw_text)} "  # word-boundary match so "R" or "Go" cannot hit inside words
+    return all(f" {q} " in hay for q in parts)  # word-boundary match so "R" or "Go" cannot hit inside words
 
 
-def ask_json(messages, exclude=()):
+def ask_json(messages, exclude=(), tier="smart"):
     from .. import llm
-    return llm.chat_json(messages, tier="smart", exclude=exclude)
+    return llm.chat_json(messages, tier=tier, exclude=exclude)

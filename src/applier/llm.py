@@ -2,6 +2,8 @@
 
 import json
 import os
+import re
+import time
 
 from openai import OpenAI
 
@@ -16,16 +18,43 @@ PROVIDERS = [
 ]
 
 
+_COOLDOWN: dict[str, float] = {}  # provider -> monotonic time until which it is skipped
+RATE_LIMIT_PAUSE, SLOW_PAUSE, CALL_TIMEOUT, MAX_WAIT = 60, 300, 30, 30
+
+
+def _bench(name: str, err: Exception) -> None:
+    """A rate-limited or timing-out provider would cost every later call its full wait: skip it for a while."""
+    text = str(err)
+    if re.search(r"\b429\b|rate.?limit|too many requests", text, re.I):
+        wait = re.search(r"try again in ([\d.]+)s", text)  # providers say when the token window reopens
+        _COOLDOWN[name] = time.monotonic() + (min(float(wait[1]) + 1, RATE_LIMIT_PAUSE) if wait else RATE_LIMIT_PAUSE)
+    elif "timed out" in text.lower() or "timeout" in text.lower():
+        _COOLDOWN[name] = time.monotonic() + SLOW_PAUSE
+
+
 def chat(messages: list[dict], tier: str = "fast", json_mode: bool = False,
          exclude: tuple[str, ...] = ()) -> tuple[str, str]:
     """Return (text, provider_name). `exclude` lets a second judge pick a different provider."""
+    try:
+        return _chat_once(messages, tier, json_mode, exclude)
+    except RuntimeError:
+        # every provider benched or failing: if one reopens within MAX_WAIT seconds, wait for it and try once more
+        now = time.monotonic()
+        waits = [t - now for n, t in _COOLDOWN.items() if t > now and n not in exclude]
+        if not waits or min(waits) > MAX_WAIT:
+            raise
+        time.sleep(min(waits))
+        return _chat_once(messages, tier, json_mode, exclude)
+
+
+def _chat_once(messages, tier, json_mode, exclude):
     errors = []
     for name, base_url, key_env, smart, fast in PROVIDERS:
         key = os.getenv(key_env)
-        if not key or name in exclude:
+        if not key or name in exclude or _COOLDOWN.get(name, 0) > time.monotonic():
             continue
         try:
-            client = OpenAI(api_key=key, base_url=base_url, timeout=60)
+            client = OpenAI(api_key=key, base_url=base_url, timeout=CALL_TIMEOUT)
             kwargs = {"response_format": {"type": "json_object"}} if json_mode else {}
             # Reasoning models spend tokens thinking; leave room so content isn't empty.
             resp = client.chat.completions.create(
@@ -37,6 +66,7 @@ def chat(messages: list[dict], tier: str = "fast", json_mode: bool = False,
             errors.append(f"{name}: empty response")
         except Exception as e:  # try the next provider
             errors.append(f"{name}: {e}")
+            _bench(name, e)
     raise RuntimeError("All LLM providers failed: " + " | ".join(errors))
 
 

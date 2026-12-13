@@ -30,6 +30,7 @@ class JDProfile(BaseModel):
     sponsorship: Literal["offered", "not_offered", "unknown"] = "unknown"
     salary: Optional[str] = None
     work_mode: Optional[str] = None          # remote | hybrid | onsite
+    low_confidence: bool = False             # JD stated no real requirements: score is indicative only
 
 
 class ResumeProfile(BaseModel):

@@ -246,3 +246,96 @@ def test_scrub_tricky_headers():
     out = scrub("Curriculum Vitae\nWei Li | ML\nweili.dev | 12 Oak Rd | flat 3B\nDelivered 3 models that drive revenue\nBuilt by Li")
     assert "Wei" not in out and "weili" not in out and "Oak" not in out and "flat" not in out
     assert "drive revenue" in out
+
+
+# ---- regressions: judge glitches (empty must-haves, bogus "mid", malformed judge => 0) ----
+def _jd_llm(monkeypatch, replies):
+    replies = list(replies)
+    monkeypatch.setattr(llm, "chat_json", lambda m, tier="fast", exclude=(): (replies.pop(0) if len(replies) > 1 else replies[0], "gemini"))
+
+
+def test_jd_without_must_haves_retries_then_flags_low_confidence(env, monkeypatch):
+    # Quantinuum-style internship: only interests, no requirements section
+    only_nice = {"must_haves": [], "nice_to_haves": ["Interest in quantum software", "Interest in machine learning"], "seniority": "intern"}
+    _jd_llm(monkeypatch, [only_nice, only_nice])
+    jd = parse_jd("Q1", "Join our 2027 intake. Focus: quantum software, machine learning.", env)
+    assert len(jd.must_haves) >= 1 and jd.low_confidence
+    _jd_llm(monkeypatch, [only_nice, {**only_nice, "must_haves": ["Interest in quantum"]}])
+    jd2 = parse_jd("Q2", "Join our 2027 intake (a different text).", env)
+    assert jd2.must_haves == ["Interest in quantum"] and not jd2.low_confidence
+
+
+def test_low_confidence_jd_never_scores_zero_and_is_capped(env):
+    jd = JDProfile(listing_id="Q", must_haves=["Interest in ML"], nice_to_haves=[], seniority="intern", low_confidence=True)
+    res = _profiles()["ml_engineer"]
+    g = J.grade(jd, res, {"requirements": [{"id": "M1", "met": False}]})
+    assert 0 <= g["score"] <= 50
+
+
+def test_mid_without_years_becomes_junior(env, monkeypatch):
+    _jd_llm(monkeypatch, [{"must_haves": ["Python"], "nice_to_haves": [], "seniority": "mid", "years_required": None}])
+    jd = parse_jd("D1", "Generative AI Engineer. Strong Python. Perfect for experienced engineers and those just starting out.", env)
+    assert jd.seniority == "junior" and not J.seniority_mismatch(jd)
+    _jd_llm(monkeypatch, [{"must_haves": ["Python"], "nice_to_haves": [], "seniority": "mid", "years_required": None}])
+    assert parse_jd("D2", "Mid-level engineer wanted. Python.", env).seniority == "mid"
+
+
+def test_stale_cached_jd_profile_is_reparsed(env, monkeypatch):
+    env.execute("INSERT INTO jd_profiles VALUES (?,?)", ("S1", json.dumps(
+        {"listing_id": "S1", "must_haves": [], "nice_to_haves": [], "seniority": "mid", "sha256": __import__("hashlib").sha256(b"txt").hexdigest()})))
+    _jd_llm(monkeypatch, [{"must_haves": ["Python"], "nice_to_haves": [], "seniority": "junior"}])
+    assert parse_jd("S1", "txt", env).must_haves == ["Python"]
+
+
+def test_judge_id_formats_and_malformed_answer(env, monkeypatch):
+    jd = JDProfile(listing_id="L", must_haves=["Python", "SQL"], nice_to_haves=["Docker"], seniority="junior")
+    res = _profiles()["ml_engineer"]
+    out = {"requirements": [{"id": "m 1", "met": True, "quote": "Python"}, {"id": "M02:", "met": True, "quote": "SQL"},
+                            {"id": "n1", "met": False}]}
+    assert J.complete(jd, out) and J.grade(jd, res, out)["score"] >= 70
+    bad = {"requirements": [{"id": "x"}]}
+    assert not J.complete(jd, bad)
+    # run_judge falls through a malformed provider to the next one instead of returning an all-unmet verdict
+    seq = [(bad, "gemini"), (out, "groq")]
+    monkeypatch.setattr(J, "ask_json", lambda msgs, exclude=(), tier="smart": seq.pop(0))
+    got, name = J.run_judge(jd, res)
+    assert name == "groq" and got is out
+
+
+def test_second_judge_skipped_when_outcome_cannot_change(env):
+    low = JDProfile(listing_id="L", must_haves=["Kubernetes"], nice_to_haves=[], seniority="senior")
+    J.judge(low, _profiles()["ml_engineer"]); n = len([c for c in CALLS if c.startswith("JUDGE")])
+    assert n == 1  # seniority cap forces "low" -> one judge only
+
+
+def test_quote_with_ellipsis_checks_each_fragment():
+    raw = "Built a RAG pipeline using FAISS and an LLM to answer questions over 4000 documents"
+    assert quote_ok("Built a RAG pipeline ... over 4000 documents", raw)
+    assert not quote_ok("Built a RAG pipeline ... over 9000 documents", raw)
+
+
+def test_score_listing_judges_resumes_concurrently(env, monkeypatch):
+    import threading, time
+    from src.applier import match
+    env.execute("INSERT INTO listings (id,description) VALUES ('C1','x')")
+    env.execute("INSERT INTO jd_profiles VALUES (?,?)", ("C1", json.dumps({"listing_id": "C1", "must_haves": ["Python"], "nice_to_haves": [], "seniority": "junior", "v": 2, "sha256": __import__("hashlib").sha256(b"x").hexdigest()})))
+    for i in range(4):
+        env.execute("INSERT INTO resumes VALUES (?,?,?,?)", (f"r{i}", "p", json.dumps({"resume_id": f"r{i}", "file_path": "p", "skills": [], "experience": [], "projects": [], "education": [], "raw_text": "Python dev"}), "t"))
+    seen, lock = set(), threading.Lock()
+    def slow(jd, r, d=""):
+        with lock: seen.add(threading.get_ident())
+        time.sleep(0.2)
+        return J.MatchResult(listing_id="C1", resume_id=r.resume_id, score=int(r.resume_id[1:]), evidence=[], missing=[], suggestions=[], chance="low", chance_reasons=[])
+    monkeypatch.setattr(J, "judge", slow)
+    t = time.time(); out = match.score_listing("C1")
+    assert time.time() - t < 0.6 and len(seen) > 1 and [m.resume_id for m in out] == ["r3", "r2", "r1", "r0"]
+
+
+def test_years_hyphenated_experience_and_judge_failure_is_contained(env, monkeypatch):
+    from src.applier.match.jd import years_required
+    assert years_required("5+ years of hands-on experience in ML") == 5
+    assert years_required("20+ years in fintech, we love data") is None
+    jd = JDProfile(listing_id="L", must_haves=["Python"], nice_to_haves=[], seniority="junior")
+    monkeypatch.setattr(J, "ask_json", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("all failed")))
+    m = J.judge(jd, _profiles()["ml_engineer"])
+    assert m.score == 0 and "judging failed" in m.chance_reasons[0]

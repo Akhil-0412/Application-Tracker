@@ -12,11 +12,14 @@ SYSTEM = """JD_PARSE. Split a job description into requirements. Return JSON:
 "years_required": number|null, "sponsorship": "offered|not_offered|unknown", "salary": str|null,
 "work_mode": "remote|hybrid|onsite"|null}
 must_haves = explicitly required (essential, must, required). nice_to_haves = desirable/bonus/preferred.
-Each item is one short atomic skill or qualification, max 12 words. Do not invent requirements. Hints from regex are given."""
+Each item is one short atomic skill or qualification, max 12 words. Do not invent requirements. Hints from regex are given.
+If the text has no explicit requirements section, list as must_haves the skills, degree or interests the role clearly asks for or targets (e.g. "ideally you will have ...", the focus areas); never return an empty must_haves.
+seniority: "mid" ONLY if the text asks for mid-level or years of experience; a role with no stated experience requirement, or that welcomes people just starting out, is "junior" (or "graduate"/"intern" when stated)."""
+JD_VERSION = 2  # bump to re-parse cached profiles after a parser fix
 
 # "N years" counts only when tied to an experience requirement; lower bound of ranges ("3-5 years" -> 3).
 YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:(?:to|-|–)\s*\d+\s*)?years?(?:['’]s?)?(?!\w)", re.I)
-YEARS_EXP = re.compile(r"\s*(?:of\s+)?(?:\w+\s+){0,4}?(?:experience|exp)\b", re.I)
+YEARS_EXP = re.compile(r"\s*(?:of\s+)?(?:[\w-]+\s+){0,4}?(?:experience|exp)\b", re.I)
 YEARS_MIN = re.compile(r"(?:minimum|min\.?|at least)\s+(?:of\s+)?$", re.I)
 YEARS_BOILER = re.compile(r"(?:for|nearly|almost|around|some)\s+$", re.I)  # "for over 20 years ..." is about the company
 COMPANY_SENT = re.compile(r"\b(we|our|we've|we're|founded|established|since)\b", re.I)
@@ -56,27 +59,51 @@ def regex_pass(text: str) -> dict:
             "salary": sal.group(0).strip() if sal else None, "sponsorship": spons}
 
 
+MID_WORDS = re.compile(r"mid[- ](?:level|senior)|intermediate|\bmid\b", re.I)
+
+
+def _as_list(x):
+    return x if isinstance(x, list) else []
+
+
+def _ask(text: str, hints: dict, extra: str = "") -> dict:
+    parsed, _ = ask_json([{"role": "system", "content": SYSTEM},
+                          {"role": "user", "content": f"Regex hints: {json.dumps(hints)}\n{extra}\nJOB DESCRIPTION:\n{text}"}],
+                         tier="fast")  # extraction, not judgement: the fast tier is enough
+    return parsed
+
+
 def parse_jd(listing_id: str, text: str, conn) -> JDProfile:
     digest = hashlib.sha256(text.encode()).hexdigest()
     row = conn.execute("SELECT data FROM jd_profiles WHERE listing_id=?", (listing_id,)).fetchone()
-    if row and json.loads(row[0]).get("sha256") == digest:
-        return JDProfile(**json.loads(row[0]))
+    if row:
+        cached = json.loads(row[0])
+        if cached.get("sha256") == digest and cached.get("v") == JD_VERSION:
+            return JDProfile(**{k: v for k, v in cached.items() if k in JDProfile.model_fields})
     hints = regex_pass(text)
-    parsed, _ = ask_json([{"role": "system", "content": SYSTEM},
-                          {"role": "user", "content": f"Regex hints: {json.dumps(hints)}\n\nJOB DESCRIPTION:\n{text}"}])
+    parsed = _ask(text, hints)
+    if not any(str(x).strip() for x in _as_list(parsed.get("must_haves"))):  # glitch: JD without a requirements section
+        parsed = _ask(text, hints, "Your previous answer had no must_haves. Infer them from what the role targets; at least one.") or parsed
     sen = str(parsed.get("seniority", "junior")).lower()
     sen = "graduate" if re.search(r"entry|trainee|apprentic|placement", sen) else sen
     yrs = hints["years_required"] if hints["years_required"] is not None else parsed.get("years_required")
+    musts = [str(x) for x in _as_list(parsed.get("must_haves")) if str(x).strip()]
+    nices = [str(x) for x in _as_list(parsed.get("nice_to_haves")) if str(x).strip()]
+    low = not musts
+    if low:  # JD truly states no requirements: promote the stated interests, flag it, never score it 0
+        musts, nices = nices[:3] or ["Relevant background for the role described"], nices[3:]
+    if sen == "mid" and yrs is None and not MID_WORDS.search(text):
+        sen = "junior"  # "mid" without a years requirement or mid-level wording is a guess, not evidence
     jd = JDProfile(
-        listing_id=listing_id,
-        must_haves=[str(x) for x in parsed.get("must_haves", [])],
-        nice_to_haves=[str(x) for x in parsed.get("nice_to_haves", [])],
+        listing_id=listing_id, low_confidence=low,
+        must_haves=musts,
+        nice_to_haves=nices,
         seniority=sen if sen in SENIORITY else "junior",
         years_required=float(yrs) if isinstance(yrs, (int, float)) else None,
         sponsorship=hints["sponsorship"] if hints["sponsorship"] != "unknown" else (
             parsed.get("sponsorship") if parsed.get("sponsorship") in ("offered", "not_offered") else "unknown"),
         salary=hints["salary"] or parsed.get("salary"), work_mode=parsed.get("work_mode"))
     conn.execute("INSERT OR REPLACE INTO jd_profiles VALUES (?,?)",
-                 (listing_id, json.dumps({**jd.model_dump(), "sha256": digest})))
+                 (listing_id, json.dumps({**jd.model_dump(), "sha256": digest, "v": JD_VERSION})))
     conn.commit()
     return jd

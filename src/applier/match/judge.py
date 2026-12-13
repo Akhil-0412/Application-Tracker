@@ -32,18 +32,39 @@ def _ratio(items: list[Evidence]) -> float:
     return sum(e.met for e in items) / len(items) if items else 0.5
 
 
-def run_judge(jd: JDProfile, resume: ResumeProfile, exclude=()) -> tuple[dict, str]:
+def answers(out: dict) -> dict:
+    """Map "M1"/"N2" -> item, tolerating "m1", "M 1", "M1:", "M01" (first occurrence wins)."""
+    items = out.get("requirements") or out.get("results") or []
+    by_id = {}
+    for x in items if isinstance(items, list) else []:
+        m = re.match(r"\s*([MN])\W*0*(\d+)", str(x.get("id")), re.I) if isinstance(x, dict) else None
+        if m:
+            by_id.setdefault(f"{m[1].upper()}{m[2]}", x)
+    return by_id
+
+
+def complete(jd: JDProfile, out: dict) -> bool:
+    """A judge answer that covers under 80% of the requirements is malformed, not a verdict (it would score ~0)."""
+    total = len(jd.must_haves) + len(jd.nice_to_haves)
+    ids = {f"M{i+1}" for i in range(len(jd.must_haves))} | {f"N{i+1}" for i in range(len(jd.nice_to_haves))}
+    return total == 0 or len(ids & answers(out).keys()) >= 0.8 * total
+
+
+def run_judge(jd: JDProfile, resume: ResumeProfile, exclude=(), tier="fast") -> tuple[dict, str]:
     reqs = [f"M{i+1}: {r}" for i, r in enumerate(jd.must_haves)] + [f"N{i+1}: {r}" for i, r in enumerate(jd.nice_to_haves)]
     user = "REQUIREMENTS:\n" + "\n".join(reqs) + "\n\nRESUME:\n" + resume.raw_text  # already scrubbed at parse time
-    return ask_json([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], exclude=exclude)
+    msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
+    skipped = tuple(exclude)
+    while True:  # a malformed answer counts as a provider failure: try another provider (ask_json raises when none are left)
+        out, name = ask_json(msgs, exclude=skipped, tier=tier)
+        if complete(jd, out):
+            return out, name
+        skipped += (name,)
 
 
 def grade(jd: JDProfile, resume: ResumeProfile, out: dict) -> dict:
     """Turn one judge's raw JSON into verified evidence + capped score. Hallucinated quotes are dropped."""
-    by_id = {}
-    for x in out.get("requirements", []):
-        if isinstance(x, dict):
-            by_id.setdefault(str(x.get("id")).strip().upper(), x)  # first occurrence wins
+    by_id = answers(out)
     ev, core_missing, missing, suggestions = {"M": [], "N": []}, False, [], []
     for kind, items in (("M", jd.must_haves), ("N", jd.nice_to_haves)):
         for i, req in enumerate(items):
@@ -64,6 +85,8 @@ def grade(jd: JDProfile, resume: ResumeProfile, out: dict) -> dict:
         score = min(score, 75)
     if seniority_mismatch(jd):
         score = min(score, 60)
+    if jd.low_confidence:
+        score = min(score, 50)  # the JD gave no real requirements to check against
     return {"score": round(score), "evidence": ev["M"] + ev["N"], "missing": missing, "suggestions": suggestions}
 
 
@@ -89,18 +112,26 @@ def chance(jd: JDProfile, score: int, description: str = "") -> tuple[str, list[
 
 
 def judge(jd: JDProfile, resume: ResumeProfile, description: str = "") -> MatchResult:
-    out1, p1 = run_judge(jd, resume)
+    try:
+        out1, p1 = run_judge(jd, resume)
+    except RuntimeError:  # no provider gave a usable answer: report it instead of failing every resume
+        return MatchResult(listing_id=jd.listing_id, resume_id=resume.resume_id, score=0, evidence=[], missing=[],
+                           suggestions=[], chance="low", chance_reasons=["judging failed (no usable LLM answer); retry"])
     g = grade(jd, resume, out1)
     disagree = False
-    if g["score"] >= 50:  # second opinion only matters when the first score is not already clearly low
+    # The second judge can only lower the score, so skip it when the outcome cannot change: first score below the
+    # medium-chance band (60), or a seniority cap already forces "low".
+    if g["score"] >= 60 and not seniority_mismatch(jd):
         try:
-            g2 = grade(jd, resume, run_judge(jd, resume, exclude=(p1,))[0])
+            g2 = grade(jd, resume, run_judge(jd, resume, exclude=(p1,), tier="smart")[0])  # strict second opinion only when it can matter  # malformed answers raise inside run_judge
             disagree = abs(g["score"] - g2["score"]) > 10
             if g2["score"] < g["score"]:
                 g = g2
         except (RuntimeError, ValueError, AttributeError):
             pass  # no second provider available: keep single judge
     level, why = chance(jd, g["score"], description)
+    if jd.low_confidence:
+        why.append("low confidence: the posting lists no clear requirements, so the score is indicative only")
     if disagree:
         why.append("judges disagreed by >10 points; lower score used")
     return MatchResult(listing_id=jd.listing_id, resume_id=resume.resume_id, score=g["score"],
