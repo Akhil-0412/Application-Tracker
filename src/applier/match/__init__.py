@@ -25,9 +25,11 @@ def score_listing(listing_id: str) -> list[MatchResult]:
     resumes = [ResumeProfile(**json.loads(r[0])) for r in conn.execute("SELECT data FROM resumes").fetchall()]
     # Judging is network-bound: run resumes concurrently, bounded to stay inside free-tier rate limits.
     with ThreadPoolExecutor(max_workers=min(WORKERS, max(1, len(resumes)))) as ex:
-        results = sorted(ex.map(lambda r: _judge.judge(jd, r, desc), resumes), key=lambda m: -m.score)
+        results = sorted(ex.map(lambda r: _judge.judge(jd, r, desc), resumes), key=lambda m: -(m.score or 0))
     now = datetime.now(timezone.utc).isoformat()
     for m in results:
+        if m.score is None:  # failed judge: keep any existing row so run.py retries
+            continue
         conn.execute("INSERT OR REPLACE INTO match_results VALUES (?,?,?,?,?)",
                      (m.listing_id, m.resume_id, m.score, m.model_dump_json(), now))
     conn.commit()

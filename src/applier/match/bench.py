@@ -65,8 +65,10 @@ def run(cvs: list[Path], jds: list[Path]) -> dict:
                 scores[cv][str(j)] = {"score": m.score, "chance": m.chance, "missing": m.missing,
                                       "judges_disagree": m.judges_disagree}
             print(f"  {cv} x {j.parent.name}: {scores[cv][str(j)] and scores[cv][str(j)]['score']}")
-    mean = {cv: (round(statistics.mean(v["score"] for v in s.values() if v), 1) if any(s.values()) else None)
-            for cv, s in scores.items()}
+    def _mean(s):
+        v = [x["score"] for x in s.values() if x and x["score"] is not None]
+        return round(statistics.mean(v), 1) if v else None
+    mean = {cv: _mean(s) for cv, s in scores.items()}
     return {"cvs": list(resumes), "jds": [str(j) for j in jds], "scores": scores, "mean": mean}
 
 
