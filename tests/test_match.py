@@ -10,7 +10,7 @@ from src.applier.match import parse_resumes, score_listing
 from src.applier.match import judge as J
 from src.applier.match.jd import parse_jd, regex_pass
 from src.applier.match.text import extract_text, quote_ok, scrub
-from src.applier.models import JDProfile
+from src.applier.models import JDProfile, MatchResult
 from tests.fixtures import calibration as C
 
 FIX = Path(__file__).parent / "fixtures"
@@ -142,7 +142,7 @@ def test_suggestions_grounded_and_real_gap_flagged():
     assert s[1].startswith("Real gap") and s[2].startswith("Real gap")
 
 
-def test_judges_disagree_uses_lower(monkeypatch):
+def test_judges_disagree_averages(monkeypatch):
     r = _profiles()["ml_engineer"]
     jd = _jd(["Python", "Docker"], [])
 
@@ -153,7 +153,8 @@ def test_judges_disagree_uses_lower(monkeypatch):
         return {"requirements": [{"id": "M1", "met": True, "quote": "Python"}, {"id": "M2", "met": True, "quote": "Docker"}]}, "gemini"
     monkeypatch.setattr(llm, "chat_json", fake)
     m = J.judge(jd, r)
-    assert m.judges_disagree and m.score < 75 and "disagreed" in " ".join(m.chance_reasons)
+    assert m.judges_disagree and "disagreed" in " ".join(m.chance_reasons)
+    assert m.score == round((85 + 50) / 2)  # 70*1+30*.5=85 vs 70*.5+30*.5=50: mean, not min
 
 
 def test_second_judge_failure_keeps_first(monkeypatch):
@@ -318,7 +319,7 @@ def test_score_listing_judges_resumes_concurrently(env, monkeypatch):
     import threading, time
     from src.applier import match
     env.execute("INSERT INTO listings (id,description) VALUES ('C1','x')")
-    env.execute("INSERT INTO jd_profiles VALUES (?,?)", ("C1", json.dumps({"listing_id": "C1", "must_haves": ["Python"], "nice_to_haves": [], "seniority": "junior", "v": 2, "sha256": __import__("hashlib").sha256(b"x").hexdigest()})))
+    env.execute("INSERT INTO jd_profiles VALUES (?,?)", ("C1", json.dumps({"listing_id": "C1", "must_haves": ["Python"], "nice_to_haves": [], "seniority": "junior", "v": 3, "sha256": __import__("hashlib").sha256(b"x").hexdigest()})))
     for i in range(4):
         env.execute("INSERT INTO resumes VALUES (?,?,?,?)", (f"r{i}", "p", json.dumps({"resume_id": f"r{i}", "file_path": "p", "skills": [], "experience": [], "projects": [], "education": [], "raw_text": "Python dev"}), "t"))
     seen, lock = set(), threading.Lock()
@@ -338,4 +339,56 @@ def test_years_hyphenated_experience_and_judge_failure_is_contained(env, monkeyp
     jd = JDProfile(listing_id="L", must_haves=["Python"], nice_to_haves=[], seniority="junior")
     monkeypatch.setattr(J, "ask_json", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("all failed")))
     m = J.judge(jd, _profiles()["ml_engineer"])
-    assert m.score == 0 and "judging failed" in m.chance_reasons[0]
+    assert m.score is None and "judging failed" in m.chance_reasons[0]
+
+
+def test_lone_zero_from_one_judge_is_ignored(monkeypatch):
+    r = _profiles()["ml_engineer"]
+
+    def fake(messages, tier="fast", exclude=()):
+        if exclude:  # second judge glitches: nothing quoted
+            return {"requirements": [{"id": "M1", "met": False}, {"id": "M2", "met": False}, {"id": "N1", "met": False}]}, "b"
+        return {"requirements": [{"id": "M1", "met": True, "quote": "Python"}, {"id": "M2", "met": True, "quote": "Docker"}, {"id": "N1", "met": True, "quote": "SQL"}]}, "a"
+    monkeypatch.setattr(llm, "chat_json", fake)
+    assert J.judge(_jd(["Python", "Docker"], ["SQL"]), r).score == 100
+
+
+def test_soft_requirements_and_degree_class_become_context():
+    from src.applier.match.jd import split_soft
+    keep, soft = split_soft(["Python", "Strong communication skills", "2:1 degree or above", "Passion for AI",
+                             "Attention to detail", "PyTorch", "First-class honours"])
+    assert keep == ["Python", "PyTorch"] and len(soft) == 5
+
+
+def _two_judges(monkeypatch, second):
+    def fake(messages, tier="fast", exclude=()):
+        if exclude:
+            if second is None:
+                raise RuntimeError("All LLM providers failed")
+            return second, "tokenrouter"
+        return {"requirements": [{"id": "M1", "met": False}, {"id": "N1", "met": False}]}, "gemini"  # first judge scores 0
+    monkeypatch.setattr(llm, "chat_json", fake)
+
+
+def test_zero_then_second_judge_error_is_none(monkeypatch):
+    _two_judges(monkeypatch, None)
+    assert J.judge(_jd(["Python"], ["Docker"]), _profiles()["ml_engineer"]).score is None
+
+
+def test_both_judges_zero_is_zero(monkeypatch):
+    _two_judges(monkeypatch, {"requirements": [{"id": "M1", "met": False}, {"id": "N1", "met": False}]})
+    assert J.judge(_jd(["Python"], ["Docker"]), _profiles()["ml_engineer"]).score == 0
+
+
+def test_none_score_does_not_overwrite_existing_row(env, monkeypatch):
+    parse_resumes(FIX)
+    p = C.build()[0]
+    env.execute("INSERT INTO listings (id, title, company, apply_url, description) VALUES (?,?,?,?,?)",
+                (p["id"], "t", "c", "http://x", p["text"]))
+    score_listing(p["id"])
+    before = env.execute("SELECT resume_id, score FROM match_results ORDER BY resume_id").fetchall()
+    monkeypatch.setattr(J, "judge", lambda jd, r, d="": MatchResult(
+        listing_id=jd.listing_id, resume_id=r.resume_id, score=None, evidence=[], missing=[], suggestions=[],
+        chance="low", chance_reasons=["judging failed"]))
+    score_listing(p["id"])
+    assert env.execute("SELECT resume_id, score FROM match_results ORDER BY resume_id").fetchall() == before

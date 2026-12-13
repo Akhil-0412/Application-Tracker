@@ -14,6 +14,8 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS match_results (
         listing_id TEXT, resume_id TEXT, score INTEGER, data TEXT, created_at TEXT,
         PRIMARY KEY (listing_id, resume_id))""",
+    # original resume PDFs (BLOB) for the dashboard; contain contact details: never log, never send to an LLM
+    "CREATE TABLE IF NOT EXISTS resume_files (resume_id TEXT PRIMARY KEY, filename TEXT, pdf BLOB, uploaded_at TEXT)",
     # C: applier + memory
     """CREATE TABLE IF NOT EXISTS apply_runs (
         run_id TEXT PRIMARY KEY, listing_id TEXT, resume_id TEXT, status TEXT,

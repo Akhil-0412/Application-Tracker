@@ -26,6 +26,8 @@ class TursoCursor:
                     parsed_row.append(None)
                 elif col_obj["type"] == "integer":
                     parsed_row.append(int(col_obj["value"]))
+                elif col_obj["type"] == "blob":  # Hrana wire format is base64; the column holds real bytes
+                    parsed_row.append(base64.b64decode(col_obj["base64"] + "=" * (-len(col_obj["base64"]) % 4)))  # server omits padding
                 elif col_obj["type"] == "float":
                     parsed_row.append(float(col_obj["value"]))
                 elif col_obj["type"] == "blob":  # Hrana sends blobs as unpadded base64
@@ -57,6 +59,8 @@ class TursoConnection:
                 args.append({"type": "null"})
             elif isinstance(p, int):
                 args.append({"type": "integer", "value": str(p)})
+            elif isinstance(p, (bytes, bytearray)):
+                args.append({"type": "blob", "base64": base64.b64encode(p).decode()})
             elif isinstance(p, float):
                 args.append({"type": "float", "value": p})
             else:
