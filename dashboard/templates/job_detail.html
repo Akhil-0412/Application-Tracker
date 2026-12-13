@@ -29,7 +29,7 @@
         <div class="job-actions">
             <label for="resumeSel">Resume</label>
             <select id="resumeSel" class="field">
-                {% for m in matches %}<option value="{{ m.resume_id }}">{{ m.resume_id }} ({{ m.score }})</option>{% endfor %}
+                {% for m in matches %}<option value="{{ m.resume_id }}">{{ m.resume_id }} ({{ m.score if m.score is not none else 'failed' }})</option>{% endfor %}
                 {% if not matches %}<option value="">Score first to list resumes</option>{% endif %}
             </select>
             <button type="button" class="btn btn--quiet" data-act="score">Score</button>
@@ -42,7 +42,7 @@
         <h2 class="section-title" id="hMatch">Resume match</h2>
         {% for m in matches %}
         <article class="match">
-            <h3>{{ m.resume_id }}: <span class="match-score">{{ m.score }}</span>/100, {{ m.chance }} chance{% if m.judges_disagree %} <span class="badge badge--assessment">Judges disagree</span>{% endif %}</h3>
+            <h3>{{ m.resume_id }}: <span class="match-score">{{ m.score if m.score is not none else "failed" }}</span>{% if m.score is not none %}/100{% endif %}, {{ m.chance }} chance{% if m.judges_disagree %} <span class="badge badge--assessment">Judges disagree</span>{% endif %}</h3>
             <p>{{ score_bar(m.score) }}</p>
             {% if m.chance_reasons %}<ul class="plain">{% for r in m.chance_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
             {% if m.evidence %}

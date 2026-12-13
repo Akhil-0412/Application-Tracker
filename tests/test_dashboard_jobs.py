@@ -241,6 +241,7 @@ def test_resumes_require_auth(resumes, monkeypatch):
     monkeypatch.setenv("DASHBOARD_PASSWORD", "pw")
     assert resumes.get("/resumes").status_code == 401
     assert resumes.get("/resumes/ml_engineer_A/download").status_code == 401
+    assert resumes.head("/resumes/ml_engineer_A/download").status_code == 401
     assert resumes.get("/resumes/ml_engineer_A/download", headers=AUTH).status_code == 200
 
 

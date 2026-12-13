@@ -401,7 +401,7 @@ def resumes():
         r["uploaded"] = (r.get("uploaded_at") or "")[:10]
         by_track.setdefault(track, []).append(r)
     order = [t for t, _ in RESUME_TRACKS if t in by_track] + [t for t in by_track if t not in labels]
-    groups = [(labels.get(t) or t.replace("_", " ").capitalize(), by_track[t]) for t in order]
+    groups = [(labels.get(t) or t.replace("_", " ").capitalize() or "Other", by_track[t]) for t in order]
     return render_template("resumes.html", groups=groups, total=len(rows), unavailable=unavailable and not rows, nav_key="resumes")
 
 
