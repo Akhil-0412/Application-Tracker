@@ -5,6 +5,10 @@ on:
     - cron: '0 6 * * *'  # 06:00 UTC = 6am UK winter / 7am summer
   workflow_dispatch:
 
+permissions:
+  contents: read
+  models: read  # GitHub Models as a free LLM fallback
+
 jobs:
   search-score:
     runs-on: ubuntu-latest
@@ -22,6 +26,8 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           TOKEN_ROUTER_API_KEY: ${{ secrets.TOKEN_ROUTER_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: |
