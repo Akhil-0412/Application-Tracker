@@ -76,6 +76,8 @@ Return ONLY valid JSON (no markdown, no explanation):
 
     def __init__(self):
         self.client = None
+        from .phrase_classifier import PhraseClassifier
+        self._phrases = PhraseClassifier()
         self._init_client()
 
     def _init_client(self):
@@ -173,31 +175,19 @@ Return ONLY valid JSON (no markdown, no explanation):
         "the team", "our team", "the company", "the role", "the position",
         "unknown", "n/a", "none", "unknown company", "no company",
         "update", "status", "application", "confirmation", "notification",
-        "hiring team", "talent team", "recruiting", "careers",
+        "hiring team", "talent team", "recruiting", "careers", "this email",
     }
 
     def _is_garbage_company(self, name: str) -> bool:
         """Check if extracted company name is a garbage phrase, not a real company."""
-        if not name:
+        lower = (name or "").lower().strip()
+        if not lower:
             return True
-        lower = name.lower().strip()
         if lower in self.GARBAGE_COMPANY_NAMES:
             return True
-        # If it's all lowercase common English words (not a proper noun), likely garbage
-        common_words = {
-            "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for",
-            "of", "with", "by", "from", "up", "about", "into", "over", "after",
-            "is", "are", "was", "were", "be", "been", "being", "have", "has",
-            "had", "do", "does", "did", "will", "would", "could", "should",
-            "may", "might", "can", "shall", "not", "no", "yes", "any", "all",
-            "your", "our", "their", "my", "his", "her", "its", "us", "we",
-            "what", "which", "who", "when", "where", "why", "how", "next",
-            "within", "updates", "update", "application", "status", "team",
-        }
+        # Ends in a connective: the extraction ran into the sentence ("bet365 and").
         words = lower.split()
-        if all(w in common_words for w in words):
-            return True
-        return False
+        return words[-1] in {"and", "or", "at", "the", "of", "for", "to", "in", "with"}
 
     def _extract_company_from_subject(self, subject: str) -> str:
         """Extract company name from subject line using structured patterns."""
@@ -291,24 +281,8 @@ Return ONLY valid JSON (no markdown, no explanation):
 
 
     def _extract_role_from_body(self, body: str, subject: str) -> str:
-        content = f"{subject} {body}"
-
-        patterns = [
-            r"position of\s+([A-Za-z\s\-\(\)]+?)(?:\s+at|\s+with|\.|,|\n)",
-            r"application for (?:the\s+)?([A-Za-z\s\-\(\)]+?)(?:\s+position|\s+role|\s+at|\.|,|\n)",
-            r"for the ([A-Za-z\s\-\(\)]+?)\s+position",
-            r"([A-Za-z\s\-]+(?:Engineer|Developer|Scientist|Analyst|Manager|Intern|Designer|Architect)[A-Za-z\s\-\(\)]*)",
-        ]
-
-        for pattern in patterns:
-            match = re.search(pattern, content, re.IGNORECASE)
-            if match:
-                role = re.sub(r"\s+", " ", match.group(1).strip())
-                if 5 < len(role) < 80:
-                    return role.title() if role.islower() else role
-
-        return ""
+        # One role extractor for both paths (this copy had the sentence-swallowing regex).
+        return self._phrases._extract_role(subject, body)
 
     def _phrase_classify(self, email: dict) -> ClassificationResult:
-        from .phrase_classifier import PhraseClassifier
-        return PhraseClassifier().classify(email)
+        return self._phrases.classify(email)

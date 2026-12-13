@@ -90,6 +90,8 @@ class CorrelationEngine:
 
         return None
 
+    GENERIC_COMPANY_WORDS = {"us", "team", "hire", "careers", "jobs", "talent", "recruiting", "hiring"}
+
     def _match_by_fuzzy_company_scan(
         self,
         email: dict,
@@ -118,8 +120,13 @@ class CorrelationEngine:
             company_lower = company.lower()
             db_id = app.get("id")
 
-            # Exact substring check (fast, high confidence)
-            if company_lower in combined:
+            # Exact whole-word check (fast, high confidence). Plain substring
+            # matching let "rac" hit "tracking" and "us" hit almost anything.
+            # Very short/generic names only count when in sender or subject.
+            pool = combined
+            if len(company_lower) <= 3 or company_lower in self.GENERIC_COMPANY_WORDS:
+                pool = f"{subject} {sender}"
+            if re.search(rf"(?<!\w){re.escape(company_lower)}(?!\w)", pool):
                 score = 0.95
                 if score > best_score:
                     best_score = score

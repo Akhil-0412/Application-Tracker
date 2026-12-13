@@ -1,0 +1,43 @@
+{% extends "jobs_base.html" %}
+{%- macro gate_badge(gate) -%}
+<span class="badge gate gate--{{ gate }}"><span class="gate-icon" aria-hidden="true"></span>{{ {'pass': 'Pass', 'review': 'Review', 'reject': 'Reject'}.get(gate, gate) }}</span>
+{%- endmacro -%}
+{% block content %}
+<section class="view-section" aria-labelledby="hJobs">
+    <header class="view-header">
+        <h1 id="hJobs">Jobs</h1>
+        <p class="view-sub">{{ listings|length }} shown, newest first{% if hidden and not show_rejected %}; {{ hidden }} rejected hidden{% endif %}</p>
+    </header>
+    <div class="filter-chips">
+        {% if show_rejected %}
+        <a class="chip" href="{{ url_for('jobs') }}">Hide rejected</a>
+        {% else %}
+        <a class="chip" href="{{ url_for('jobs', rejected=1) }}">Show rejected</a>
+        {% endif %}
+    </div>
+    {% if not listings %}
+    <div class="empty" role="status">
+        <p class="empty-title">No jobs to show</p>
+        <p class="empty-body">Run <code>python -m src.applier.search.run</code> to find fresh roles, then reload this page.{% if hidden %} {{ hidden }} rejected listings are hidden; use Show rejected to see them.{% endif %}</p>
+    </div>
+    {% else %}
+    <ul class="job-list">
+        {% for l in listings %}
+        <li class="job">
+            <div class="job-main">
+                <h2 class="job-title"><a href="{{ url_for('job_detail', listing_id=l.id) }}">{{ l.title }}</a></h2>
+                <p class="job-meta">{{ l.company }}{% if l.location %}, {{ l.location }}{% endif %}</p>
+                <p class="job-meta muted"><time{% if l.posted_at %} datetime="{{ l.posted_at }}"{% endif %}>{{ l.ago }}</time>, via {{ l.source }}</p>
+                {% if l.gate_reasons %}<ul class="reasons">{% for r in l.gate_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+            </div>
+            <div class="job-side">
+                {{ gate_badge(l.gate) }}
+                <p class="job-score">{% if l.best %}<strong>{{ l.best.score }}</strong> <span class="muted">{{ l.best.chance }} chance</span>{% else %}<span class="muted" aria-label="Not scored yet">--</span>{% endif %}</p>
+                {% if l.url_ok %}<a class="btn btn--quiet" href="{{ l.apply_url }}" target="_blank" rel="noopener noreferrer">Apply link<span class="visually-hidden"> for {{ l.title }} (opens in new tab)</span></a>{% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</section>
+{% endblock %}

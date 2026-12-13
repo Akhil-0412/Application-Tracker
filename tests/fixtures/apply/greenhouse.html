@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Job Application for ML Engineer at Acme</title></head><body>
+<h1>ML Engineer</h1>
+<form id="application_form" action="/submit" method="POST" enctype="multipart/form-data">
+ <div id="p1">
+  <div class="field"><label for="first_name">First Name <span class="asterisk">*</span></label><input id="first_name" name="first_name" type="text" required></div>
+  <div class="field"><label for="last_name">Last Name <span class="asterisk">*</span></label><input id="last_name" name="last_name" type="text" required></div>
+  <div class="field"><label for="email">Email <span class="asterisk">*</span></label><input id="email" name="email" type="text" required></div>
+  <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="tel"></div>
+  <div class="field"><label for="resume">Resume/CV <span class="asterisk">*</span></label><input id="resume" name="resume" type="file" required></div>
+  <div class="field"><label for="src">How did you hear about this job?</label>
+    <select id="src" name="src"><option value="">Please select</option><option>LinkedIn</option><option>Company website</option><option>Other</option></select></div>
+  <fieldset><legend>Are you legally authorised to work in the United Kingdom? *</legend>
+    <label><input type="radio" name="rtw" value="y"> Yes</label><label><input type="radio" name="rtw" value="n"> No</label></fieldset>
+  <div class="field"><label for="why">Why do you want to work at Acme?</label><textarea id="why" name="why"></textarea></div>
+  <button type="button" onclick="document.getElementById('p1').hidden=true;document.getElementById('p2').hidden=false">Next</button>
+ </div>
+ <div id="p2" hidden>
+  <div class="field"><label for="notes">Describe a project you are proud of</label><textarea id="notes" name="notes"></textarea></div>
+  <div class="field"><label for="gender">Gender</label><select id="gender" name="gender"><option value="">Select</option><option>Male</option><option>Female</option><option>Decline to self-identify</option></select></div>
+  <div class="field"><label for="sal">What are your salary expectations?</label><input id="sal" name="sal" type="text"></div>
+  <button type="submit" id="submit_app">Submit application</button>
+ </div>
+</form></body></html>

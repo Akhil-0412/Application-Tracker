@@ -14,6 +14,10 @@ class PhraseClassifier:
             r'\b(thank you for your interest.*but|we regret to inform|after careful consideration)\b',
             r'\b(position has been filled|decided not to proceed|unable to offer)\b'
         ],
+        'Offer': [
+            r"\b(would like to offer you|we'd like to offer you|pleased to offer you|delighted to offer you|extend (?:you )?an offer)\b",
+            r'\b(offer letter|offer of employment|job offer|your offer)\b',
+        ],
         'Interview': [
             r'\b(interview|schedule a call|available times|calendar invite|zoom|google meet|teams meeting)\b',
             r'\b(meet with|speak with|chat with).*?(interviewer|hiring manager|team)\b',
@@ -64,7 +68,7 @@ class PhraseClassifier:
         confidence = 0.5
         reasoning = "Default status"
 
-        # Check in order of priority: Rejected > Interview > Assessment > Applied
+        # Check in order of priority: Rejected > Offer > Interview > Assessment > Applied
         # (Offer is implicitly Interview or separate, but for now we stick to these 4 statuses)
         
         detected_status = None
@@ -77,7 +81,15 @@ class PhraseClassifier:
                 matched_pattern = pattern
                 break
         
-        # 2. Interview (if not rejected)
+        # 2. Offer (before Interview: offer emails often mention the interview)
+        if not detected_status:
+            for pattern in self.STATUS_RULES['Offer']:
+                if re.search(pattern, text):
+                    detected_status = "Offer"
+                    matched_pattern = pattern
+                    break
+
+        # 3. Interview (if not rejected/offer)
         if not detected_status:
            # Interview requires stronger signals or multiple signals
            interview_signals = sum(1 for p in self.STATUS_RULES['Interview'] if re.search(p, text))
@@ -213,6 +225,11 @@ class PhraseClassifier:
             r'^([A-Z][A-Za-z0-9\s&\'\.\-]{2,30}?)\s*[-–]\s+(?:Thanks|Thank you|We)',
             # "application to / for CompanyName"
             r'application\s+(?:to|for)\s+([A-Z][A-Za-z0-9\s&\'\.\-]{2,30}?)(?:\s*[!,.\n]|$)',
+            # "Thank you for your application SOCOTEC UK & Ireland, AI Analyst ..."
+            # (?-i:...) keeps [A-Z] meaning "capital letter" under IGNORECASE.
+            r'your application\s+(?-i:([A-Z][A-Za-z0-9 &\'\.\-]{1,40}?))\s*,',
+            # "Your application for QA Analyst at Diligent Corporation"
+            r'\bat\s+(?-i:([A-Z][\w&\'\.\-]*(?:\s+[A-Z][\w&\'\.\-]*){0,3}))\s*[!.]?$',
         ]
         for pattern in subject_patterns:
             match = re.search(pattern, subject, re.IGNORECASE)
@@ -224,7 +241,8 @@ class PhraseClassifier:
         # ─── 3. Body patterns (uppercased proper-noun check) ──────────────────────
         body_patterns = [
             r'(?:joining|interest in|here at|welcome to)\s+([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){0,3})',
-            r'(?:at|with)\s+([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){0,2})(?:\s*[,.]|\s+we\b)',
+            # \d* allows names like "4Cassociates" but not "5pm"
+            r'(?:at|with)\s+(\d*[A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){0,2})(?:\s*[,.]|\s+we\b)',
             r'([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){0,2})\s+(?:team|talent|careers|recruiting)',
         ]
         for pattern in body_patterns:
@@ -240,7 +258,7 @@ class PhraseClassifier:
             domain = match.group(1)
             ignored = {"gmail", "yahoo", "outlook", "hotmail", "mail", "no-reply", "noreply", 
                        "workday", "greenhouse", "lever", "icims", "taleo", "ripplehire",
-                       "smartrecruiters", "jobvite", "applytojob", "breezy", "ashby", "myworkday", 
+                       "smartrecruiters", "jobvite", "applytojob", "breezy", "ashby", "ashbyhq", "myworkday",
                        "via", "successfactors", "avature", "hire", "recruiting", "careers", "jobs",
                        "e", "fivesurveys", "growthassistant", "targetjobs", "getintoteaching",
                        "oscar-tech", "involved-solutions", "deel"}
@@ -258,14 +276,19 @@ class PhraseClassifier:
             r"position of\s+([A-Za-z\s\-\(\)]+?)(?:\s+at|\s+with|\.|,|\n)",
             r"for the\s+([A-Za-z\s\-\(\)]+?)\s+(?:position|role)",
             r"application for (?:the\s+)?([A-Za-z\s\-\(\)]+?)(?:\s+position|\s+role|\s+at|\.|,|\n)",
-            r"([A-Za-z\s\-]+(?:Engineer|Developer|Scientist|Analyst|Manager|Intern|Designer|Architect|Scheme|Apprentice|Trainee)[A-Za-z\s\-\(\)]*)",
         ]
-        
-        for pattern in position_patterns:
-            match = re.search(pattern, content, re.IGNORECASE)
+        matches = [re.search(p, content, re.IGNORECASE) for p in position_patterns]
+        # Title-cased words ending in a job word ("AI Analyst Summer Internship").
+        # Case-sensitive on purpose: with IGNORECASE it swallowed whole sentences.
+        job = r"(?:Engineer|Developer|Scientist|Analyst|Manager|Intern(?:ship)?|Designer|Architect|Scheme|Apprentice|Trainee)\b"
+        matches.append(re.search(
+            rf"((?:(?:[A-Z]|[a-z]+[A-Z])[\w\-]*\s+){{0,4}}{job}(?:\s+(?:(?:[A-Z]|[a-z]+[A-Z])[\w\-]*\s+){{0,3}}{job})?(?:\s*\([^)]*\))?)",
+            content,
+        ))
+
+        for match in matches:
             if match:
-                role = match.group(1).strip()
-                role = re.sub(r'\s+', ' ', role)
+                role = self._trim_role(match.group(1))
                 if 5 < len(role) < 80:
                     # Accept if it contains a job-related word
                     role_lower = role.lower()
@@ -295,5 +318,19 @@ class PhraseClassifier:
         for title in self.JOB_TITLES:
             if title.lower() in content_lower:
                 return title.title()
-        
+
         return ""
+
+    @staticmethod
+    def _trim_role(role: str) -> str:
+        """Cut sentence text a capitalised title runs into:
+        "Operations Analyst opportunity has been received" -> "Operations Analyst"."""
+        words = re.sub(r'\s+', ' ', role.strip()).split(' ')
+        if not words[0][:1].isupper():
+            return ' '.join(words)
+        kept = [words[0]]
+        for word in words[1:]:
+            if word.isalpha() and word.islower() and word not in ("and", "of", "&"):
+                break
+            kept.append(word)
+        return ' '.join(kept)

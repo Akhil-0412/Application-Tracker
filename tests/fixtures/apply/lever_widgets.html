@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Acme - Widgets</title></head><body>
+<form action="/submit" method="POST"><ul>
+<li class="application-question resume"><label><div class="application-label">Resume/CV<span class="required">✱</span></div>
+  <div class="application-field"><div class="resume-upload"><button type="button" class="postings-btn">ATTACH RESUME/CV</button>
+  <span class="resume-upload-label">Success!</span><div class="resume-upload-working">Analyzing resume…</div>
+  <input type="file" name="resume" required></div></div></label></li>
+<li class="application-question"><label><div class="application-label">Current location<span class="required">✱</span></div>
+  <div class="application-field"><input type="text" name="location" required>
+  <div class="dropdown-container"><div role="status" aria-live="polite">No location found</div><div class="loading">Loading</div></div></div></label></li>
+<li class="application-question"><label><span>Pronouns<span> </span></span><input type="text" name="pron"><div class="loading">Loading</div></label></li>
+</ul><button type="submit">Submit application</button></form></body></html>

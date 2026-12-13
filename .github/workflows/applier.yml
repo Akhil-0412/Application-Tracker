@@ -1,0 +1,29 @@
+name: Daily job search + scoring
+
+on:
+  schedule:
+    - cron: '0 6 * * *'  # 06:00 UTC = 6am UK winter / 7am summer
+  workflow_dispatch:
+
+jobs:
+  search-score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Search and score (never applies)
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          TOKEN_ROUTER_API_KEY: ${{ secrets.TOKEN_ROUTER_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: |
+          python -m src.applier.search.run
+          python -m src.applier.match.run

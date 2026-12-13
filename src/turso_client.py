@@ -1,5 +1,14 @@
 import requests
 
+_SESSION = requests.Session()  # shared: keep-alive avoids a TLS handshake per statement
+
+class Row(dict):
+    """Dict row that also supports r[0], like sqlite3.Row, so the same code runs on both backends."""
+
+    def __getitem__(self, k):
+        return list(self.values())[k] if isinstance(k, int) else super().__getitem__(k)
+
+
 class TursoCursor:
     def __init__(self, data):
         self.data = data
@@ -19,7 +28,7 @@ class TursoCursor:
                     parsed_row.append(float(col_obj["value"]))
                 else:
                     parsed_row.append(col_obj["value"])
-            res.append(dict(zip(cols, parsed_row)))
+            res.append(Row(zip(cols, parsed_row)))
         return res
 
     def fetchone(self):
@@ -35,35 +44,42 @@ class TursoConnection:
         self.url = url.split('=')[-1].strip().strip('"').strip("'").rstrip("/") + "/v2/pipeline"
         self.token = auth_token.split('=')[-1].strip().strip('"').strip("'")
 
-    def execute(self, query: str, params=None):
+    @staticmethod
+    def _args(params):
         args = []
-        if params:
-            for p in params:
-                if p is None:
-                    args.append({"type": "null"})
-                elif isinstance(p, int):
-                    args.append({"type": "integer", "value": str(p)})
-                elif isinstance(p, float):
-                    args.append({"type": "float", "value": p})
-                else:
-                    args.append({"type": "text", "value": str(p)})
-                    
-        data = {
-            "requests": [
-                {"type": "execute", "stmt": {"sql": query, "args": args}},
-                {"type": "close"}
-            ]
-        }
-        res = requests.post(
-            self.url,
-            headers={"Authorization": f"Bearer {self.token}"},
-            json=data
-        )
+        for p in params or ():
+            if p is None:
+                args.append({"type": "null"})
+            elif isinstance(p, int):
+                args.append({"type": "integer", "value": str(p)})
+            elif isinstance(p, float):
+                args.append({"type": "float", "value": p})
+            else:
+                args.append({"type": "text", "value": str(p)})
+        return args
+
+    def execute_many(self, stmts):
+        """Run [(sql, params), ...] in ONE pipeline request; returns a list of TursoCursor."""
+        data = {"requests": [{"type": "execute", "stmt": {"sql": q, "args": self._args(p)}} for q, p in stmts]
+                + [{"type": "close"}]}
+        res = _SESSION.post(self.url, headers={"Authorization": f"Bearer {self.token}"}, json=data)
         if res.status_code != 200:
             raise Exception(f"Turso Error: {res.text}")
-            
-        result = res.json()["results"][0]["response"]["result"]
-        return TursoCursor(result)
+        out = []
+        results = res.json()["results"][:len(stmts)]
+        if len(results) != len(stmts):
+            raise Exception("Turso Error: incomplete pipeline response")
+        for r in results:
+            if r.get("type") == "error":
+                raise Exception(f"Turso Error: {r.get('error')}")
+            out.append(TursoCursor(r["response"]["result"]))
+        return out
+
+    def execute(self, query: str, params=None):
+        return self.execute_many([(query, params)])[0]
+
+    def close(self):
+        pass
 
     def commit(self):
         # HTTP API Auto-commits on execute for non-transaction queries

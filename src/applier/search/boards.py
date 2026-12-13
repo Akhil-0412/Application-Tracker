@@ -1,0 +1,109 @@
+"""UK job boards through Tavily only (we never fetch these sites ourselves; read-only discovery, never auto-apply there).
+
+search (basic, include_domains batches) -> extract board pages (<=20 URLs/call) -> find the employer's direct ATS link
+in the page; an ATS link goes through ats.enrich, anything else is kept as ats="other" for manual apply (gate review)."""
+
+import re
+from datetime import date
+
+from ..models import Listing
+from . import discover as d
+from .ats import parse_url
+from .store import make_id
+
+BOARD_BATCHES = [
+    ["reed.co.uk", "totaljobs.com", "cv-library.co.uk", "uk.indeed.com", "glassdoor.co.uk"],
+    ["gradcracker.com", "prospects.ac.uk", "targetjobs.co.uk", "brightnetwork.co.uk", "jobs.ac.uk"],
+    ["welcometothejungle.com", "wellfound.com", "workinstartups.com", "escapethecity.org", "linkedin.com/jobs"],
+]
+_URL = re.compile(r"https?://[^\s)\]>\"'<]+")
+
+
+def build_board_queries(day: date | None = None, n: int = d.BOARD_SEARCHES) -> list[tuple[str, list[str]]]:
+    """(query, domain batch) pairs, deterministic, rotating titles/locations daily; batches round-robin."""
+    o = (day or date.today()).toordinal()
+    return [(f"{d.TITLES[(o + i) % len(d.TITLES)]} {d.LOCS[(o + i // 3) % len(d.LOCS)]}", BOARD_BATCHES[i % len(BOARD_BATCHES)])
+            for i in range(min(n, 12))]
+
+
+def search_boards() -> tuple[dict[str, dict], int]:
+    """Return ({url: {title, content}}, credits). Basic depth (1 credit each)."""
+    found, credits = {}, 0
+    for q, doms in build_board_queries():
+        if d.remaining() <= 0:
+            break
+        credits += 1
+        d.record(1)
+        try:
+            res = d.post("search", {"query": q, "time_range": "week", "max_results": 10, "include_domains": doms})
+            for x in res.get("results", []):
+                if x.get("url") and d.title_ok(x.get("title")):
+                    found.setdefault(x["url"], {"title": x.get("title") or "", "content": x.get("content") or ""})
+        except Exception as e:
+            print(f"tavily board error: {type(e).__name__}")
+    return found, credits
+
+
+def extract(urls: list[str]) -> tuple[dict[str, str], int]:
+    """Tavily /extract in batches of <=20; basic = 1 credit per 5 successful URLs. Returns ({url: text}, credits)."""
+    out, credits = {}, 0
+    for i in range(0, len(urls), 20):
+        chunk = urls[i:i + 20]
+        if d.remaining() < -(-len(chunk) // 5):  # worst-case cost must fit
+            break
+        try:
+            res = d.post("extract", {"urls": chunk, "extract_depth": "basic", "format": "markdown"})
+        except Exception as e:
+            print(f"tavily extract error: {type(e).__name__}")
+            continue
+        ok = res.get("results", [])
+        c = -(-len(ok) // 5)
+        d.record(c)
+        credits += c
+        out.update({r["url"]: r.get("raw_content") or "" for r in ok if r.get("url")})
+    return out, credits
+
+
+def resolve_apply_link(text: str) -> str | None:
+    """First direct ATS posting URL found in an extracted board page, else None."""
+    for u in _URL.findall(text or ""):
+        u = u.rstrip(".,;")
+        try:
+            if parse_url(u):
+                return u
+        except Exception:
+            continue
+    return None
+
+
+def _company(title: str, host: str) -> str:
+    parts = [p.strip() for p in re.split(r"\s+[-|–@]\s+|\s+at\s+", re.sub(r"^job application for\s+", "", title, flags=re.I)) if p.strip()]
+    return parts[1] if len(parts) > 1 else host
+
+
+def board_listing(url: str, title: str, text: str) -> Listing:
+    host = re.sub(r"^www\.", "", url.split("/")[2]) if "//" in url else url
+    role = re.split(r"\s+[-|–@]\s+|\s+at\s+", re.sub(r"^job application for\s+", "", title, flags=re.I))[0].strip() or title
+    return Listing(id=make_id(url), title=role, company=_company(title, host), apply_url=url, source=host, ats="other",
+                   description=text[:8000])
+
+
+def _key(l: Listing) -> str:
+    n = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())
+    return n(l.company) + "|" + n(l.title)
+
+
+def dedupe(listings: list[Listing]) -> list[Listing]:
+    """By apply_url and normalised company+title; a direct ATS/company link beats a board link."""
+    best: dict[str, Listing] = {}
+    for l in listings:
+        k = _key(l)
+        cur = best.get(k)
+        if cur is None or (cur.ats in (None, "other") and l.ats not in (None, "other")):
+            best[k] = l
+    seen, out = set(), []
+    for l in best.values():
+        if make_id(l.apply_url) not in seen:
+            seen.add(make_id(l.apply_url))
+            out.append(l)
+    return out

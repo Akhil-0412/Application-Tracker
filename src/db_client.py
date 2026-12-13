@@ -10,6 +10,17 @@ from .config import PROJECT_ROOT, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
 
 DB_PATH = PROJECT_ROOT / "tracker.db"
 
+
+class _ClosingConnection(sqlite3.Connection):
+    """`with conn:` only commits in stdlib sqlite3; also close so Windows can delete the file."""
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
+
 class DBClient:
     """Handles all interactions with the local SQLite database.
     
@@ -27,7 +38,7 @@ class DBClient:
             from .turso_client import TursoConnection
             return TursoConnection(TURSO_DATABASE_URL, TURSO_AUTH_TOKEN)
         else:
-            conn = sqlite3.connect(self.db_path)
+            conn = sqlite3.connect(self.db_path, factory=_ClosingConnection)
             conn.row_factory = sqlite3.Row
             # Enable WAL mode for concurrent read/writes between script and dashboard
             conn.execute("PRAGMA journal_mode=WAL;")

@@ -1,0 +1,198 @@
+{% extends "jobs_base.html" %}
+{% block title %}{{ listing.title if listing else 'Job not found' }}{% endblock %}
+{% block content %}
+{% if not listing %}
+<section class="view-section">
+    <div class="empty" role="alert">
+        <p class="empty-title">Job not found</p>
+        <p class="empty-body">It may have been removed. <a href="{{ url_for('jobs') }}">Back to jobs</a></p>
+    </div>
+</section>
+{% else %}
+<section class="view-section" aria-labelledby="hJob" data-listing="{{ listing.id }}" id="jobRoot"
+         data-run="{{ run.run_id if run else '' }}">
+    <header class="view-header">
+        <p><a href="{{ url_for('jobs') }}">Back to jobs</a></p>
+        <h1 id="hJob" tabindex="-1">{{ listing.title }}</h1>
+        <p class="view-sub">{{ listing.company }}{% if listing.location %}, {{ listing.location }}{% endif %}, posted <time>{{ listing.ago }}</time>, via {{ listing.source }}</p>
+        <p class="job-head-row">
+            <span class="badge gate gate--{{ listing.gate }}"><span class="gate-icon" aria-hidden="true"></span>{{ {'pass': 'Pass', 'review': 'Review', 'reject': 'Reject'}.get(listing.gate, listing.gate) }}</span>
+            {% if listing.url_ok %}<a class="btn btn--quiet" href="{{ listing.apply_url }}" target="_blank" rel="noopener noreferrer">Open apply link<span class="visually-hidden"> (opens in new tab)</span></a>{% endif %}
+        </p>
+        {% if listing.gate_reasons %}<ul class="reasons">{% for r in listing.gate_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+    </header>
+
+    <section aria-labelledby="hActions">
+        <h2 class="section-title" id="hActions">Actions</h2>
+        <div class="job-actions">
+            <label for="resumeSel">Resume</label>
+            <select id="resumeSel" class="field">
+                {% for m in matches %}<option value="{{ m.resume_id }}">{{ m.resume_id }} ({{ m.score }})</option>{% endfor %}
+                {% if not matches %}<option value="">Score first to list resumes</option>{% endif %}
+            </select>
+            <button type="button" class="btn btn--quiet" data-act="score">Score</button>
+            <button type="button" class="btn btn--quiet" data-act="dry-run">Dry run</button>
+        </div>
+        <p id="result" class="job-result" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="hMatch">
+        <h2 class="section-title" id="hMatch">Resume match</h2>
+        {% for m in matches %}
+        <article class="match">
+            <h3>{{ m.resume_id }}: <span class="match-score">{{ m.score }}</span>/100, {{ m.chance }} chance{% if m.judges_disagree %} <span class="badge badge--assessment">Judges disagree</span>{% endif %}</h3>
+            {% if m.chance_reasons %}<ul class="plain">{% for r in m.chance_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+            {% if m.evidence %}
+            <h4>Must-haves</h4>
+            <ul class="evidence">
+                {% for e in m.evidence %}
+                <li class="ev ev--{{ 'met' if e.met else 'missing' }}">
+                    <span class="ev-mark" aria-hidden="true">{{ '✓' if e.met else '✗' }}</span>
+                    <span><strong>{{ e.requirement }}</strong> <span class="muted">{{ 'met' if e.met else 'missing' }}</span>
+                    {% if e.quote %}<blockquote>{{ e.quote }}</blockquote>{% endif %}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% if m.missing %}<h4>Missing</h4><ul class="plain">{% for x in m.missing %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+            {% if m.suggestions %}<h4>Suggestions</h4><ul class="plain">{% for x in m.suggestions %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+        </article>
+        {% else %}
+        <p class="muted">No scores yet. Press Score to compare your resumes with this job.</p>
+        {% endfor %}
+    </section>
+
+    <section aria-labelledby="hQ">
+        <h2 class="section-title" id="hQ">Dry-run answers</h2>
+        {% set rs = run_state.status %}
+        {% set states = {
+            'dry_run_ready': ('Dry run ready', 'Everything below was filled but nothing was sent. Review each answer, then submit.'),
+            'needs_user': ('Needs you', 'The browser stopped and needs your help. Fix it in the open browser window, then run the dry run again.'),
+            'refused': ('Not automated', 'LinkedIn and Indeed are never automated. Apply manually with the link above.'),
+            'no_confirmation': ('Submit clicked, no confirmation seen', 'Check your email and the company site before trying again.'),
+            'submitted': ('Submitted', 'A confirmation page was seen.'),
+            'error': ('Error', 'The run failed.'),
+            'running': ('Running', 'A dry run is in progress or was interrupted.')} %}
+        {% if rs in states %}
+        <div class="run-state run-state--{{ rs }}" role="status" id="runState">
+            <strong>{{ states[rs][0] }}</strong>
+            <span>{{ run_state.message or states[rs][1] }}</span>
+        </div>
+        {% endif %}
+        {% if not questions %}
+        <p class="muted" id="noQ">{% if run %}No questions were captured.{% else %}No dry run yet. Choose a resume and press Dry run; nothing is sent.{% endif %}</p>
+        {% else %}
+        <form id="answers" class="answers" data-run="{{ run.run_id }}">
+            {% for q in questions %}
+            {% set cat = q.category or 'custom' %}
+            {% set must = cat in always_review %}
+            {% set fid = 'q' ~ loop.index %}
+            <fieldset class="q{% if q.needs_review or must %} q--review{% endif %}" data-label="{{ q.key }}" data-type="{{ q.type }}">
+                <legend>{{ q.label }}{% if q.key != q.label %} <span class="muted">(page {{ q.page }})</span>{% endif %}{% if q.required %} <span class="muted">(required)</span>{% endif %}</legend>
+                <p class="q-meta">{{ cat }}, source {{ q.source }}, confidence {{ '%d'|format((q.confidence or 0) * 100) }}%
+                    {%- if must %} <strong class="flag-review">Always review</strong>{% elif q.needs_review %} <strong class="flag-review">Needs review</strong>{% endif %}</p>
+                {% if q.type == 'textarea' %}
+                <textarea id="{{ fid }}" class="field" rows="4" aria-label="{{ q.label }}">{{ q.assumed_answer }}</textarea>
+                {% elif q.type == 'select' %}
+                <select id="{{ fid }}" class="field" aria-label="{{ q.label }}">
+                    {% for o in q.options %}<option{% if o == q.assumed_answer %} selected{% endif %}>{{ o }}</option>{% endfor %}
+                </select>
+                {% elif q.type == 'radio' %}
+                <div class="opts">{% for o in q.options %}<label><input type="radio" name="{{ fid }}" value="{{ o }}"{% if o == q.assumed_answer %} checked{% endif %}> {{ o }}</label>{% endfor %}</div>
+                {% elif q.type == 'checkbox' %}
+                <label><input type="checkbox" id="{{ fid }}"{% if q.assumed_answer|lower in ('yes', 'true', '1', 'on') %} checked{% endif %}> Yes</label>
+                {% elif q.type == 'file' %}
+                <p class="muted">File upload: handled in the browser session, not editable here. {{ q.assumed_answer }}</p>
+                {% else %}
+                <input id="{{ fid }}" class="field" type="{{ 'date' if q.type == 'date' else 'text' }}" value="{{ q.assumed_answer }}" aria-label="{{ q.label }}">
+                {% endif %}
+            </fieldset>
+            {% endfor %}
+            <div class="job-actions">
+                <button type="button" class="btn btn--quiet" data-act="answers">Save answers</button>
+            </div>
+            <div class="confirm">
+                <label><input type="checkbox" id="reviewed"> I have reviewed every answer</label>
+                <button type="button" class="btn btn--primary" data-act="submit" id="submitBtn" disabled data-ready="{{ 1 if rs == 'dry_run_ready' else 0 }}">Submit application</button>
+            </div>
+        </form>
+        {% endif %}
+    </section>
+
+    <section aria-labelledby="hJD">
+        <h2 class="section-title" id="hJD">Job description</h2>
+        {% for heading, paras in sections %}
+        <div class="jd">
+            {% if heading %}<h3>{{ heading }}</h3>{% endif %}
+            {% for p in paras %}<p>{{ p }}</p>{% endfor %}
+        </div>
+        {% else %}
+        <p class="muted">No description was captured for this listing.</p>
+        {% endfor %}
+    </section>
+</section>
+
+<script>
+(() => {
+    const root = document.getElementById('jobRoot'), out = document.getElementById('result');
+    const id = root.dataset.listing, form = document.getElementById('answers');
+    const post = async (path, body) => {
+        const r = await fetch(`/api/jobs/${encodeURIComponent(id)}/${path}`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {}) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+        return j;
+    };
+    const collect = () => Object.fromEntries([...form.querySelectorAll('.q')].flatMap(q => {
+        const t = q.dataset.type, label = q.dataset.label;
+        if (t === 'file') return [];
+        if (t === 'checkbox') return [[label, q.querySelector('input').checked ? 'yes' : 'no']];
+        if (t === 'radio') { const c = q.querySelector('input:checked'); return [[label, c ? c.value : '']]; }
+        return [[label, q.querySelector('input,select,textarea').value]];
+    }));
+    const runId = () => (form && form.dataset.run) || root.dataset.run;
+    const actions = {
+        score: async () => {
+            let j = await post('score');
+            while (j.status === 'running') {  // scoring runs in a background thread
+                out.textContent = 'Scoring in the background…';
+                await new Promise(r => setTimeout(r, 3000));
+                j = await (await fetch(`/api/jobs/${encodeURIComponent(id)}/score`)).json();
+            }
+            if (j.status !== 'done') throw new Error(j.error || 'Scoring status lost (server restarted?). Press Score again.');
+            return {msg: `Scored ${j.count} resume(s).`, reload: true};
+        },
+        'dry-run': async () => {
+            const resume_id = document.getElementById('resumeSel').value;
+            const j = await post('dry-run', {resume_id});
+            return {msg: `Dry run ${j.status}: ${j.questions.length} question(s). ${j.message || ''}`, reload: true};
+        },
+        answers: async () => { const j = await post('answers', {run_id: runId(), answers: collect()}); return {msg: `Saved ${j.saved} answer(s).`}; },
+        submit: async () => {
+            const j = await post('submit', {run_id: runId(), answers: collect(), confirmed: document.getElementById('reviewed').checked});
+            return {msg: `Submit status: ${j.status}`};
+        },
+    };
+    root.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        const all = root.querySelectorAll('[data-act]');
+        all.forEach(x => x.disabled = true);
+        out.dataset.tone = ''; out.textContent = 'Working…';
+        try {
+            const r = await actions[b.dataset.act]();
+            out.textContent = r.msg;
+            if (r.reload) setTimeout(() => location.reload(), 1200);
+        } catch (err) {
+            out.dataset.tone = 'error'; out.textContent = err.message;
+        } finally {
+            all.forEach(x => x.disabled = false);
+            syncSubmit();
+        }
+    });
+    const syncSubmit = () => { const s = document.getElementById('submitBtn'); if (s) s.disabled = s.dataset.ready !== '1' || !document.getElementById('reviewed').checked; };
+    if (form) document.getElementById('reviewed').addEventListener('change', syncSubmit);
+})();
+</script>
+{% endif %}
+{% endblock %}

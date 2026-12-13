@@ -1,935 +1,806 @@
+{#- ============================================================
+    Application Tracker dashboard
+    Markup for every repeated piece lives in the macros below.
+    The page renders them once into <template> elements and the
+    script clones those, so server and client share one source.
+    ============================================================ -#}
+{%- set STATUSES = ['Applied', 'Assessment', 'Interview', 'Offer', 'Rejected'] -%}
+{%- set STAGE = {'Applied': 1, 'Assessment': 2, 'Interview': 3, 'Offer': 4, 'Rejected': 0} -%}
+
+{%- macro stage_track(stage) -%}
+<span class="track" aria-hidden="true">{% for i in range(1, 5) %}<i{% if i <= stage %} class="on"{% endif %}></i>{% endfor %}</span>
+{%- endmacro -%}
+
+{%- macro status_badge(status, stage) -%}
+<span class="badge badge--{{ status|lower }}">{{ stage_track(stage) }}<span data-slot="label">{{ status }}</span></span>
+{%- endmacro -%}
+
+{%- macro filter_chip(value, label) -%}
+<button type="button" class="chip" data-status="{{ value }}" aria-pressed="false">{{ label }} <span class="chip-count" data-slot="count"></span></button>
+{%- endmacro -%}
+
+{%- macro pigeonhole(status, stage) -%}
+<li class="hole hole--{{ status|lower }}">
+    <button type="button" class="hole-btn" data-goto-status="{{ status }}">
+        <span class="hole-head">{{ stage_track(stage) }}<span>{{ status }}</span></span>
+        <span class="hole-count" data-count="{{ status }}">—</span>
+        <span class="hole-ticks" data-ticks="{{ status }}" aria-hidden="true"></span>
+    </button>
+</li>
+{%- endmacro -%}
+
+{%- macro app_row() -%}
+<tr class="row" data-id="">
+    <td class="cell cell--company">
+        <button type="button" class="row-open">
+            <span class="monogram" data-slot="initial" aria-hidden="true"></span>
+            <span class="truncate" data-slot="company"></span>
+        </button>
+    </td>
+    <td class="cell cell--role"><span class="truncate" data-slot="role"></span></td>
+    <td class="cell cell--status" data-slot="status"></td>
+    <td class="cell cell--date" data-label="Applied"><time data-slot="applied"></time></td>
+    <td class="cell cell--updated" data-label="Updated"><time data-slot="updated"></time></td>
+</tr>
+{%- endmacro -%}
+
+{%- macro activity_item() -%}
+<li><button type="button" class="activity" data-open-id="">
+    <span class="activity-main">
+        <span class="activity-company truncate" data-slot="company"></span>
+        <span class="activity-role truncate" data-slot="role"></span>
+    </span>
+    <span data-slot="status"></span>
+    <time class="activity-when" data-slot="when"></time>
+</button></li>
+{%- endmacro -%}
+
+{%- macro timeline_item() -%}
+<li class="tl-item">
+    <span class="tl-dot" aria-hidden="true"></span>
+    <span class="tl-label" data-slot="stage"></span>
+    <time class="tl-date" data-slot="date"></time>
+</li>
+{%- endmacro -%}
+
+{%- macro flag_option(status) -%}
+<label class="flag-option flag-option--{{ status|lower }}">
+    <input type="radio" name="status" value="{{ status }}">
+    <span>{{ status }}</span>
+</label>
+{%- endmacro -%}
+
+{%- set EMPTY = {
+    'none': ('No applications yet', 'Run the Gmail monitor and new applications will land here automatically.', None),
+    'filtered': ('Nothing matches these filters', 'Try another search, or clear the filters to see everything.', ('clear-filters', 'Clear filters')),
+    'error': ('Couldn’t load applications', 'The server didn’t respond. Check the dashboard is running, then try again.', ('retry', 'Try again')),
+} -%}
+{%- macro empty_state(variant) -%}
+{%- set title, body, action = EMPTY[variant] -%}
+<div class="empty empty--{{ variant }}" role="{{ 'alert' if variant == 'error' else 'status' }}">
+    <p class="empty-title">{{ title }}</p>
+    <p class="empty-body">{{ body }}</p>
+    {%- if action %}
+    <button type="button" class="btn btn--{{ 'primary' if variant == 'error' else 'quiet' }}" data-action="{{ action[0] }}">{{ action[1] }}</button>
+    {%- endif %}
+</div>
+{%- endmacro -%}
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Application Tracker | AI Command Center</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#E9ECE8">
+    <title>Application Tracker</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='%23161A17'%3E%3Crect x='1' y='9' width='2.5' height='6'/%3E%3Crect x='5' y='6' width='2.5' height='9'/%3E%3Crect x='9' y='3' width='2.5' height='12'/%3E%3Crect x='13' y='0' width='2.5' height='15'/%3E%3C/g%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <style>
-        .view-section { display: none; flex-direction: column; height: 100%; overflow-y: auto; padding-right: 12px; }
-        .view-section.active { display: flex; }
-        
-        /* Dashboard Dashboard specific */
-        .dashboard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
-        .dashboard-card { background: var(--bg-secondary); border-radius: 16px; padding: 24px; border: 1px solid var(--border-color); display: flex; flex-direction: column; }
-        .dashboard-card h3 { margin-top: 0; color: var(--text-primary); font-size: 16px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 16px; }
-        .pred-value { font-size: 32px; font-weight: 700; color: var(--accent-primary); margin-bottom: 8px; }
-        .pred-label { color: var(--text-secondary); font-size: 14px; }
-        
-        .latest-list { display: flex; flex-direction: column; gap: 12px; }
-        .latest-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px; }
-        .latest-company { font-weight: 600; color: var(--text-primary); }
-        .latest-role { font-size: 12px; color: var(--text-secondary); }
-        .latest-status { padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; }
-        
-        /* Insights specific */
-        .charts-container { display: grid; grid-template-columns: 1fr; gap: 24px; margin-top: 24px; }
-        @media (min-width: 1200px) { .charts-container { grid-template-columns: 2fr 1fr; } }
-        .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-        .chart-toggles { display: flex; background: rgba(0,0,0,0.2); border-radius: 8px; padding: 4px; }
-        .chart-toggle { background: transparent; border: none; color: var(--text-secondary); padding: 4px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
-        .chart-toggle.active { background: var(--accent-primary); color: white; }
-    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
 </head>
 
-<body>
+<body data-view="dashboard" data-panel="closed">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="airmail" aria-hidden="true"></div>
+
     <div class="app-container">
-        <!-- Left Rail Navigation -->
-        <nav class="left-rail">
-            <div class="rail-logo">
-                <span class="logo-icon">🧠</span>
+        <nav class="left-rail" aria-label="Main">
+            <div class="brand">
+                <span class="brand-name">Application<br> tracker</span>
             </div>
-            <div class="rail-nav">
-                <a href="#" class="rail-item active" data-view="viewDashboard" data-tooltip="Dashboard">
-                    <span class="rail-icon">📊</span>
-                </a>
-                <a href="#" class="rail-item" data-view="viewApplications" data-tooltip="Applications">
-                    <span class="rail-icon">📄</span>
-                </a>
-                <a href="#" class="rail-item" data-view="viewInsights" data-tooltip="Insights">
-                    <span class="rail-icon">💡</span>
-                </a>
-            </div>
-            <div class="rail-bottom">
-                <a href="#" class="rail-item" data-tooltip="Settings">
-                    <span class="rail-icon">⚙️</span>
-                </a>
-            </div>
+            <ul class="rail-nav">
+                <li><a href="#dashboard" class="rail-item" data-view="viewDashboard">Overview</a></li>
+                <li><a href="#applications" class="rail-item" data-view="viewApplications">Applications</a></li>
+                <li><a href="#insights" class="rail-item" data-view="viewInsights">Insights</a></li>
+                <li><a href="{{ url_for('jobs') }}" class="rail-item" data-external>Jobs</a></li>
+            </ul>
+            <footer class="sync" aria-live="polite">
+                <p class="sync-status" data-tone="ok"><span class="sync-dot" aria-hidden="true"></span><span id="aiStatus">Loading…</span></p>
+                <p class="sync-hint" id="aiHint"></p>
+            </footer>
         </nav>
 
-        <!-- Main Canvas -->
-        <main class="main-canvas">
-            <!-- Dashboard View -->
-            <div id="viewDashboard" class="view-section active">
-                <header class="intel-bar">
-                    <div class="intel-card" data-filter="all">
-                        <span class="intel-value" id="totalCount">—</span>
-                        <span class="intel-label">Total Applications</span>
-                        <div class="intel-trend neutral"></div>
-                    </div>
-                    <div class="intel-card" data-filter="interview">
-                        <span class="intel-value" id="interviewRate">—%</span>
-                        <span class="intel-label">Interview Rate</span>
-                        <div class="intel-trend up">↑</div>
-                    </div>
-                    <div class="intel-card" data-filter="response">
-                        <span class="intel-value" id="responseTime">— days</span>
-                        <span class="intel-label">Avg Response</span>
-                        <div class="intel-trend neutral"></div>
-                    </div>
-                    <div class="intel-card warning" data-filter="ghosted">
-                        <span class="intel-value" id="ghostedCount">—</span>
-                        <span class="intel-label">Ghosted</span>
-                        <div class="intel-trend down">⚠️</div>
-                    </div>
+        <main class="main-canvas" id="main">
+
+            <!-- Overview -->
+            <section id="viewDashboard" class="view-section" aria-labelledby="hDashboard">
+                <header class="view-header">
+                    <h1 id="hDashboard" tabindex="-1">Where everything stands</h1>
                 </header>
-                
-                <div class="dashboard-grid">
-                    <div class="dashboard-card">
-                        <h3>🤖 Predictive Analysis</h3>
-                        <div style="display: flex; flex-direction: column; gap: 20px;">
-                            <div>
-                                <div class="pred-value" id="predInterviews">--</div>
-                                <div class="pred-label">Estimated Upcoming Interviews (Based on historical 5% conversion rate)</div>
-                            </div>
-                            <div>
-                                <div class="pred-value" id="predResponseDays">-- days</div>
-                                <div class="pred-label">Predicted Time to Next Response</div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="dashboard-card">
-                        <h3>⚡ Latest Activity</h3>
-                        <div class="latest-list" id="dashboardLatestList">
-                            <!-- Populated by JS -->
-                            <div style="color: var(--text-secondary); font-size: 14px;">Loading latest activity...</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
 
-            <!-- Applications View -->
-            <div id="viewApplications" class="view-section">
+                <section aria-labelledby="hRack">
+                    <h2 id="hRack" class="visually-hidden">Applications by stage</h2>
+                    <ul class="rack" id="pipelineLegend">
+                        {% for s in STATUSES %}{{ pigeonhole(s, STAGE[s]) }}{% endfor %}
+                    </ul>
+                    <div id="rackMessage"></div>
+                </section>
 
-            <!-- Search & Filters -->
-            <div class="search-bar">
-                <div class="search-input-wrapper">
-                    <span class="search-icon">🔍</span>
-                    <input type="text" id="searchInput"
-                        placeholder="Search applications or try: 'rejected internships in january'"
-                        class="search-input">
-                </div>
-                <div class="filter-chips" id="filterChips">
-                    <button class="chip active" data-status="">All</button>
-                    <button class="chip" data-status="latest">Latest</button>
-                    <button class="chip" data-status="Applied">Applied</button>
-                    <button class="chip" data-status="Assessment">Assessment</button>
-                    <button class="chip" data-status="Interview">Interview</button>
-                    <button class="chip" data-status="Rejected">Rejected</button>
-                </div>
-            </div>
-
-            <!-- Smart Grid -->
-            <div class="smart-grid" id="smartGrid">
-                <div class="grid-header">
-                    <span class="col-company">Company</span>
-                    <span class="col-role">Role</span>
-                    <span class="col-status">Status</span>
-                    <span class="col-date">Applied</span>
-                    <span class="col-updated">Last Updated</span>
-                </div>
-                <div class="grid-body" id="gridBody">
-                    <!-- Loading skeleton -->
-                    <div class="skeleton-row">
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
+                <dl class="figures">
+                    <div class="figure">
+                        <dt>Tracked</dt>
+                        <dd><button type="button" class="figure-btn" data-goto-status=""><span class="figure-value" id="totalCount">—</span></button></dd>
                     </div>
+                    <div class="figure">
+                        <dt>Reached interview or offer</dt>
+                        <dd><span class="figure-value" id="interviewRate">—</span></dd>
+                    </div>
+                    <div class="figure">
+                        <dt>Typical wait for a reply</dt>
+                        <dd><span class="figure-value" id="responseTime">—</span></dd>
+                    </div>
+                    <div class="figure figure--alert">
+                        <dt>Silent for 14+ days</dt>
+                        <dd><button type="button" class="figure-btn" data-goto-status="stale"><span class="figure-value" id="ghostedCount">—</span></button></dd>
+                    </div>
+                </dl>
+
+                <div class="overview-split">
+                    <section aria-labelledby="hLatest">
+                        <h2 id="hLatest" class="section-title">Latest post</h2>
+                        <ul class="activity-list" id="dashboardLatestList" aria-live="polite">
+                            <li class="muted">Loading recent activity…</li>
+                        </ul>
+                    </section>
+                    <section class="outlook" aria-labelledby="hOutlook">
+                        <h2 id="hOutlook" class="section-title">Outlook</h2>
+                        <p class="outlook-value" id="predInterviews">—</p>
+                        <p class="outlook-note" id="predInterviewsNote">likely interviews from open applications.</p>
+                        <p class="outlook-value" id="predResponseDays">—</p>
+                        <p class="outlook-note">until the next reply, going by your median so far.</p>
+                    </section>
                 </div>
-                </div>
-            </div>
-            
-            <!-- Insights View -->
-            <div id="viewInsights" class="view-section">
-                <header style="margin-bottom: 24px;">
-                    <h2 style="color: var(--text-primary); margin: 0;">Analytics & Insights</h2>
+            </section>
+
+            <!-- Applications -->
+            <section id="viewApplications" class="view-section" aria-labelledby="hApplications" hidden>
+                <header class="view-header">
+                    <h1 id="hApplications" tabindex="-1">Applications</h1>
+                    <p class="view-sub" id="resultCount" aria-live="polite"></p>
                 </header>
-                <div class="charts-container">
-                    <div class="dashboard-card" style="grid-column: span 1;">
+
+                <div class="search-bar" role="search">
+                    <label for="searchInput" class="search-label">Search company, role or email subject</label>
+                    <div class="search-field">
+                        <svg class="search-icon" aria-hidden="true" viewBox="0 0 20 20" width="18" height="18"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        <input type="search" id="searchInput" name="q" class="search-input" placeholder="e.g. Deloitte, data analyst…" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="filter-chips" id="filterChips" role="group" aria-label="Filter by status">
+                        {{ filter_chip('', 'All') }}
+                        {{ filter_chip('latest', 'Updated this week') }}
+                        {% for s in STATUSES %}{{ filter_chip(s, s) }}{% endfor %}
+                        {{ filter_chip('stale', 'Silent 14+ days') }}
+                    </div>
+                </div>
+
+                <div class="ledger" id="smartGrid">
+                    <table class="ledger-table" id="appTable" aria-busy="true" aria-describedby="tableHint">
+                        <caption class="visually-hidden">Job applications. Choose a company to open its details.</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col" class="cell--company">Company</th>
+                                <th scope="col" class="cell--role">Role</th>
+                                <th scope="col" class="cell--status">Status</th>
+                                <th scope="col" class="cell--date">Applied</th>
+                                <th scope="col" class="cell--updated">Last update</th>
+                            </tr>
+                        </thead>
+                        <tbody id="gridBody">
+                            {% for _ in range(4) %}<tr class="row row--skeleton"><td colspan="5"><span class="skeleton"></span></td></tr>{% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="table-hint" id="tableHint">Up and down arrow keys move between applications.</p>
+            </section>
+
+            <!-- Insights -->
+            <section id="viewInsights" class="view-section" aria-labelledby="hInsights" hidden>
+                <header class="view-header">
+                    <h1 id="hInsights" tabindex="-1">Insights</h1>
+                    <p class="view-sub">How fast you are sending applications, and where they end up.</p>
+                </header>
+                <div class="charts">
+                    <section class="chart" aria-labelledby="hVelocity">
                         <div class="chart-header">
-                            <h3 style="border: none; margin: 0; padding: 0;">Application Velocity</h3>
-                            <div class="chart-toggles">
-                                <button class="chart-toggle active" data-range="week">Week</button>
-                                <button class="chart-toggle" data-range="month">Month</button>
-                                <button class="chart-toggle" data-range="quarter">3 Months</button>
+                            <h2 id="hVelocity" class="section-title">Sent per day</h2>
+                            <div class="segmented" role="group" aria-label="Time range">
+                                <button type="button" class="chart-toggle" data-range="7" aria-pressed="false">Week</button>
+                                <button type="button" class="chart-toggle" data-range="30" aria-pressed="true">Month</button>
+                                <button type="button" class="chart-toggle" data-range="90" aria-pressed="false">3 months</button>
                             </div>
                         </div>
-                        <div style="position: relative; height: 300px; width: 100%;">
-                            <canvas id="velocityChart"></canvas>
-                        </div>
-                    </div>
-                    
-                    <div class="dashboard-card">
-                        <h3 style="border: none; margin: 0; padding: 0; margin-bottom: 16px;">Status Breakdown</h3>
-                        <div style="position: relative; height: 300px; width: 100%;">
-                            <canvas id="statusChart"></canvas>
-                        </div>
-                    </div>
+                        <div class="chart-box"><canvas id="velocityChart" role="img" aria-label="Applications per day"></canvas></div>
+                    </section>
+                    <section class="chart" aria-labelledby="hBreakdown">
+                        <h2 id="hBreakdown" class="section-title">By status</h2>
+                        <div class="chart-box"><canvas id="statusChart" role="img" aria-label="Applications by status"></canvas></div>
+                    </section>
                 </div>
-            </div>
-
-            <!-- AI Status Footer -->
-            <footer class="ai-footer">
-                <div class="ai-status">
-                    <span class="ai-dot"></span>
-                    <span id="aiStatus">AI last analyzed this 2 mins ago</span>
-                </div>
-                <div class="ai-hint" id="aiHint">
-                    3 applications likely to update soon
-                </div>
-            </footer>
+                <p class="muted" id="chartNote" aria-live="polite"></p>
+            </section>
         </main>
 
-        <!-- AI Inspector Panel -->
-        <aside class="inspector-panel" id="inspectorPanel">
-            <div class="inspector-empty">
-                <span class="inspector-icon">🔎</span>
-                <p>Select an application to view AI insights</p>
+        <!-- Details panel -->
+        <aside class="inspector-panel" id="inspectorPanel" aria-label="Application details">
+            <div class="inspector-empty" id="inspectorEmpty">
+                <p>Choose an application to read its emails, see its timeline or correct its status.</p>
             </div>
-            <div class="inspector-content" id="inspectorContent" style="display: none;">
-                <div class="inspector-header">
-                    <div class="inspector-company">
-                        <span class="company-logo" id="inspectorLogo">G</span>
-                        <div class="company-info">
-                            <h3 id="inspectorCompany">Google</h3>
-                            <span id="inspectorRole">Software Engineer</span>
-                        </div>
+            <div class="inspector-content" id="inspectorContent" hidden>
+                <header class="inspector-header">
+                    <span class="monogram monogram--large" id="inspectorLogo" aria-hidden="true"></span>
+                    <div class="inspector-title">
+                        <h2 id="inspectorCompany" tabindex="-1"></h2>
+                        <p id="inspectorRole"></p>
                     </div>
-                    <div class="inspector-status" id="inspectorStatus">Applied</div>
-                </div>
+                    <button type="button" class="icon-btn" id="inspectorClose" aria-label="Close details">
+                        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    </button>
+                </header>
+                <div id="inspectorStatus"></div>
 
-                <div class="inspector-section">
-                    <h4>🧠 AI Classification</h4>
-                    <div class="ai-classification">
-                        <p id="inspectorReason">Detected application confirmation email</p>
-                        <div class="confidence-bar">
-                            <div class="confidence-fill" id="confidenceFill" style="width: 85%"></div>
-                        </div>
-                        <span class="confidence-label">85% confidence</span>
-                    </div>
-                </div>
+                <dl class="facts">
+                    <dt>Why it was tracked</dt>
+                    <dd id="detectionReason"></dd>
+                    <dt>Email subject</dt>
+                    <dd id="emailSubject"></dd>
+                </dl>
 
-                <div class="inspector-section">
-                    <h4>📧 Detection Reason</h4>
-                    <div class="detection-reason" id="detectionReason">
-                        Matched: "thank you for applying"
-                    </div>
-                </div>
+                <section aria-labelledby="hTimeline">
+                    <h3 id="hTimeline" class="facts-title">Timeline</h3>
+                    <ol class="timeline" id="statusTimeline"></ol>
+                </section>
 
-                <div class="inspector-section">
-                    <h4>📬 Email Subject</h4>
-                    <div class="email-subject" id="emailSubject">
-                        Thank you for applying to Google
+                <div class="inspector-actions" id="inspectorActions" data-mode="details">
+                    <button type="button" id="inspectorGmailLink" class="btn btn--primary" hidden>Read email</button>
+                    <div id="inspectorStandardActions" class="btn-row">
+                        <button type="button" class="btn btn--quiet" id="btnFlag">Correct status</button>
+                        <button type="button" class="btn btn--danger" id="btnJunk">Not an application</button>
                     </div>
-                </div>
-
-                <div class="inspector-section">
-                    <h4>📅 Timeline</h4>
-                    <div class="status-timeline" id="statusTimeline">
-                        <div class="timeline-item active">
-                            <span class="timeline-dot"></span>
-                            <span class="timeline-label">Applied</span>
-                            <span class="timeline-date">Feb 7</span>
+                    <form id="inspectorFlagActions" class="correct-form">
+                        <fieldset>
+                            <legend>Correct the status</legend>
+                            <div class="flag-options" id="flagOptionsContainer">
+                                {% for s in STATUSES %}{{ flag_option(s) }}{% endfor %}
+                            </div>
+                        </fieldset>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn--quiet" id="btnCancelFlag">Cancel</button>
+                            <button type="submit" class="btn btn--primary" id="btnSaveFlag">Save status</button>
                         </div>
-                    </div>
-                </div>
-
-                <div class="inspector-actions" style="flex-direction: column; gap: 8px;">
-                    <button id="inspectorGmailLink" class="action-btn" style="display: none; justify-content: center; align-items: center; background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary)); color: var(--bg-primary); font-weight: 700; border: none; width: 100%; cursor: pointer; padding: 12px; border-radius: 8px;">📬 View Email</button>
-                    <div id="inspectorStandardActions" style="display: flex; gap: 8px; width: 100%;">
-                        <button class="action-btn secondary" id="btnFlag" style="flex: 1;">🚩 Flag</button>
-                        <button class="action-btn secondary" id="btnJunk" style="flex: 1;">🗑️ Junk it</button>
-                    </div>
-                    <div id="inspectorFlagActions" style="display: none; flex-direction: column; gap: 8px; width: 100%; background: var(--bg-primary); padding: 12px; border-radius: 8px; border: 1px solid var(--border-color);">
-                        <div style="font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">Update Status:</div>
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;" id="flagOptionsContainer">
-                            <button class="action-btn secondary status-option-btn" style="padding: 6px; font-size: 13px;" data-val="Applied">Applied</button>
-                            <button class="action-btn secondary status-option-btn" style="padding: 6px; font-size: 13px;" data-val="Assessment">Assessment</button>
-                            <button class="action-btn secondary status-option-btn" style="padding: 6px; font-size: 13px;" data-val="Interview">Interview</button>
-                            <button class="action-btn secondary status-option-btn" style="padding: 6px; font-size: 13px;" data-val="Rejected">Rejected</button>
-                        </div>
-                        <div style="display: flex; gap: 8px; margin-top: 8px;">
-                            <button class="action-btn secondary" id="btnCancelFlag" style="flex: 1;">Cancel</button>
-                            <button class="action-btn" id="btnSaveFlag" style="flex: 1; background: var(--accent-primary); color: white; border: none; font-weight: 600;">Save</button>
-                        </div>
-                    </div>
+                    </form>
+                    <p class="notice" id="inspectorMessage" role="status" aria-live="polite"></p>
                 </div>
             </div>
         </aside>
     </div>
 
-    <!-- Email Modal -->
-    <div id="emailModal" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
-        <div class="modal-content" style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; width: 80%; max-width: 800px; height: 80vh; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.3);">
-            <div class="modal-header" style="padding: 16px 24px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-                <h3 style="margin: 0; font-size: 16px; color: var(--text-primary);">📧 View Email</h3>
-                <button id="closeModalBtn" style="background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 20px;">&times;</button>
+    <dialog id="emailModal" class="modal" aria-labelledby="emailModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="emailModalTitle">Email thread</h2>
+                <button type="button" id="closeModalBtn" class="icon-btn" aria-label="Close email">
+                    <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </button>
             </div>
-            <div class="modal-body" style="flex: 1; padding: 0; position: relative;">
-                <div id="emailLoader" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--text-secondary);">Loading email...</div>
-                <iframe id="emailIframe" style="width: 100%; height: 100%; border: none; border-radius: 0 0 12px 12px; display: none; background: white;"></iframe>
+            <div class="modal-body">
+                <div id="emailLoader" class="modal-loader" role="status">Loading email…</div>
+                <iframe id="emailIframe" title="Email content" sandbox="allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
             </div>
         </div>
-    </div>
+    </dialog>
+
+    {#- Client-side building blocks, rendered from the same macros. -#}
+    {% for s in STATUSES %}<template id="tpl-badge-{{ s|lower }}">{{ status_badge(s, STAGE[s]) }}</template>{% endfor %}
+    <template id="tpl-badge-unknown">{{ status_badge('Unknown', 0) }}</template>
+    <template id="tpl-row">{{ app_row() }}</template>
+    <template id="tpl-activity">{{ activity_item() }}</template>
+    <template id="tpl-timeline">{{ timeline_item() }}</template>
+    {% for v in EMPTY %}<template id="tpl-empty-{{ v }}">{{ empty_state(v) }}</template>{% endfor %}
 
     <script>
-        let allApplications = [];
-        let selectedApp = null;
+    (() => {
+        // ================= Constants =================
+        const STATUSES = {{ STATUSES | tojson }};
+        const STALE_DAYS = 14;
+        const DAY = 864e5;
+        const VIEW_IDS = { dashboard: 'viewDashboard', applications: 'viewApplications', insights: 'viewInsights' };
+        const $ = (id) => document.getElementById(id);
 
-        // Fetch applications
-        async function fetchApplications() {
-            try {
-                const response = await fetch('/api/applications');
-                allApplications = await response.json();
-                filterApplications(); // Re-apply current filters
-                updateIntelBar();
-                updateAIStatus();
-            } catch (error) {
-                console.error('Error:', error);
-            }
+        // ================= Formatting =================
+        const fmt = {
+            short: new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }),
+            long: new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+            time: new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }),
+            rel: new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }),
+            num: new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }),
+        };
+        const parseDate = (s) => { if (!s) return null; const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? null : d; };
+        const daysSince = (s) => { const d = parseDate(s); return d ? (Date.now() - d) / DAY : null; };
+        const formatDate = (s) => { const d = parseDate(s); return d ? (d.getFullYear() === new Date().getFullYear() ? fmt.short : fmt.long).format(d) : '—'; };
+        const formatRelative = (s) => { const n = daysSince(s); if (n === null) return '—'; return n < 7 ? fmt.rel.format(-Math.floor(n), 'day') : formatDate(s); };
+        const isoOf = (s) => { const d = parseDate(s); return d ? d.toISOString() : ''; };
+        const plural = (n, w) => `${fmt.num.format(n)} ${w}${n === 1 ? '' : 's'}`;
+
+        // ================= Domain (pure) =================
+        const statusOf = (app) => app.status || 'Applied';
+        const statusKey = (s) => (STATUSES.includes(s) ? s.toLowerCase() : 'unknown');
+        const isStale = (app) => { const n = daysSince(app.last_updated || app.applied_date); return statusOf(app) === 'Applied' && n !== null && n > STALE_DAYS; };
+        const FILTERS = {
+            '': () => true,
+            latest: (a) => { const n = daysSince(a.last_updated || a.applied_date); return n !== null && n <= 7; },
+            stale: isStale,
+        };
+        const filterFn = (key) => FILTERS[key] || ((a) => statusOf(a) === key);
+        const countBy = (apps) => { const c = Object.fromEntries(STATUSES.map(s => [s, 0])); apps.forEach(a => { if (statusOf(a) in c) c[statusOf(a)]++; }); return c; };
+        function medianReplyDays(apps) {
+            const gaps = apps.filter(a => statusOf(a) !== 'Applied')
+                .map(a => { const s = parseDate(a.applied_date), e = parseDate(a.last_updated); return s && e ? (e - s) / DAY : null; })
+                .filter(g => g !== null && g >= 0).sort((a, b) => a - b);
+            if (!gaps.length) return null;
+            const m = Math.floor(gaps.length / 2);
+            return gaps.length % 2 ? gaps[m] : (gaps[m - 1] + gaps[m]) / 2;
+        }
+        function visibleApps(s) {
+            const q = s.query.trim().toLowerCase();
+            const byStatus = filterFn(s.filter);
+            return s.apps.filter(a => byStatus(a) && (!q || `${a.company || ''} ${a.role || ''} ${a.email_subject || ''}`.toLowerCase().includes(q)));
+        }
+        const selectedApp = (s) => s.apps.find(a => a.row_index == s.selectedId) || null;
+
+        // ================= Store: the only place state lives =================
+        const store = (() => {
+            let state = {
+                apps: [], stats: {},
+                load: 'loading',          // 'loading' | 'ready' | 'error'
+                syncedAt: null,
+                view: 'dashboard',        // key of VIEW_IDS
+                query: '', filter: '',    // filter: '' | 'latest' | 'stale' | a status
+                selectedId: null,
+                panelMode: 'details',     // 'details' | 'correcting'
+                busy: null,               // null | 'saving' | 'removing'
+                notice: null,             // null | { tone: 'ok' | 'error', text }
+                rangeDays: 30,
+            };
+            const listeners = [];
+            return {
+                get: () => state,
+                set(patch) { state = { ...state, ...patch }; listeners.forEach(fn => fn(state)); },
+                subscribe(fn) { listeners.push(fn); },
+            };
+        })();
+
+        async function getJSON(url) {
+            const r = await fetch(url);
+            if (!r.ok) throw new Error(`${url} returned ${r.status}`);
+            return r.json();
+        }
+        async function postJSON(url, body) {
+            const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Server returned ${r.status}`);
+            return r.json();
         }
 
-        // Fetch stats
-        async function fetchStats() {
-            try {
-                const response = await fetch('/api/stats');
-                const stats = await response.json();
-                animateCounter('totalCount', stats.total || 0);
-
-                // Calculate interview rate
-                const total = stats.total || 1;
-                const interviews = stats.Interview || 0;
-                const rate = Math.round((interviews / total) * 100);
-                document.getElementById('interviewRate').textContent = rate + '%';
-
-                // Ghosted = Applied for > 14 days with no response
-                const ghosted = Math.floor((stats.Applied || 0) * 0.3); // Estimate
-                document.getElementById('ghostedCount').textContent = ghosted;
-
-            } catch (error) {
-                console.error('Error:', error);
-            }
-        }
-
-        // Animate counter
-        function animateCounter(id, target) {
-            const el = document.getElementById(id);
-            let current = 0;
-            const step = Math.ceil(target / 20);
-            const interval = setInterval(() => {
-                current += step;
-                if (current >= target) {
-                    current = target;
-                    clearInterval(interval);
+        const actions = {
+            // Sequential on purpose: the backend clients are not thread-safe.
+            async load() {
+                try {
+                    const apps = await getJSON('/api/applications');
+                    const stats = await getJSON('/api/stats');
+                    const s = store.get();
+                    const stillThere = apps.some(a => a.row_index == s.selectedId);
+                    store.set({ apps: Array.isArray(apps) ? apps : [], stats, load: 'ready', syncedAt: new Date(), selectedId: stillThere ? s.selectedId : null });
+                } catch (err) {
+                    console.error('Load failed:', err);
+                    store.set({ load: 'error' });
                 }
-                el.textContent = current;
-            }, 30);
+            },
+            showView: (view) => store.set({ view: VIEW_IDS[view] ? view : 'dashboard' }),
+            setQuery: (query) => store.set({ query }),
+            setFilter: (filter) => store.set({ filter }),
+            clearFilters: () => store.set({ query: '', filter: '' }),
+            browse: (filter) => store.set({ filter, query: '', view: 'applications' }),
+            select: (id) => store.set({ selectedId: id, panelMode: 'details', notice: null }),
+            deselect: () => store.set({ selectedId: null, panelMode: 'details', notice: null }),
+            startCorrecting: () => store.set({ panelMode: 'correcting', notice: null }),
+            stopCorrecting: () => store.set({ panelMode: 'details' }),
+            setRange: (rangeDays) => store.set({ rangeDays }),
+            async saveStatus(status) {
+                const app = selectedApp(store.get());
+                if (!app) return;
+                if (!status) return store.set({ notice: { tone: 'error', text: 'Choose a status first.' } });
+                store.set({ busy: 'saving' });
+                try {
+                    await postJSON(`/api/applications/${app.row_index}/status`, { status });
+                    store.set({ busy: null, panelMode: 'details', notice: { tone: 'ok', text: `Status changed to ${status}.` } });
+                    await actions.load();
+                } catch (err) {
+                    store.set({ busy: null, notice: { tone: 'error', text: `Couldn’t save the status (${err.message}). Try again.` } });
+                }
+            },
+            async remove() {
+                const app = selectedApp(store.get());
+                if (!app) return;
+                store.set({ busy: 'removing' });
+                try {
+                    await postJSON(`/api/applications/${app.row_index}/junk`, { thread_id: app.thread_id });
+                    store.set({ busy: null, selectedId: null });
+                    await actions.load();
+                } catch (err) {
+                    store.set({ busy: null, notice: { tone: 'error', text: `Couldn’t remove it (${err.message}). Try again.` } });
+                }
+            },
+        };
+
+        // ================= Building blocks (clone the Jinja templates) =================
+        function build(tplId, slots = {}) {
+            const node = $(tplId).content.firstElementChild.cloneNode(true);
+            for (const [name, value] of Object.entries(slots)) {
+                const slot = node.matches(`[data-slot="${name}"]`) ? node : node.querySelector(`[data-slot="${name}"]`);
+                if (!slot) continue;
+                value instanceof Node ? slot.replaceChildren(value) : (slot.textContent = value);
+            }
+            return node;
+        }
+        function badge(status) {
+            const key = statusKey(status);
+            return build(`tpl-badge-${key}`, key === 'unknown' ? { label: status } : {});
+        }
+        const emptyState = (variant) => build(`tpl-empty-${variant}`);
+        function timeEl(node, slot, raw, text) {
+            const t = node.querySelector(`[data-slot="${slot}"]`);
+            t.textContent = text;
+            if (isoOf(raw)) t.dateTime = isoOf(raw);
+        }
+        const initial = (name) => (name || '?').trim().charAt(0).toUpperCase() || '?';
+
+        function appRow(app) {
+            const row = build('tpl-row', {
+                initial: initial(app.company),
+                company: app.company || 'Unknown company',
+                role: app.role || 'Role not detected',
+                status: badge(statusOf(app)),
+            });
+            row.dataset.id = app.row_index;
+            timeEl(row, 'applied', app.applied_date, formatDate(app.applied_date));
+            timeEl(row, 'updated', app.last_updated, formatRelative(app.last_updated));
+            return row;
+        }
+        function activityItem(app) {
+            const item = build('tpl-activity', {
+                company: app.company || 'Unknown company',
+                role: app.role || 'Role not detected',
+                status: badge(statusOf(app)),
+            });
+            item.querySelector('[data-open-id]').dataset.openId = app.row_index;
+            timeEl(item, 'when', app.last_updated || app.applied_date, formatRelative(app.last_updated || app.applied_date));
+            return item;
+        }
+        function timelineItem(ev, isCurrent) {
+            const item = build('tpl-timeline', { stage: ev.stage || 'Update' });
+            item.classList.add(`tl-item--${statusKey(ev.stage)}`);
+            if (isCurrent) item.setAttribute('aria-current', 'step');
+            timeEl(item, 'date', ev.date, formatDate(ev.date));
+            return item;
         }
 
-        // Render smart grid
-        function renderGrid(applications) {
-            const grid = document.getElementById('gridBody');
-
-            if (!applications || applications.length === 0) {
-                grid.innerHTML = '<div class="empty-state">No applications found</div>';
-                return;
-            }
-
-            grid.innerHTML = applications.map((app, index) => `
-                <div class="grid-row" data-id="${app.row_index}" data-index="${index}" style="animation-delay: ${index * 30}ms">
-                    <span class="col-company">
-                        <span class="company-avatar">${(app.company || 'U')[0].toUpperCase()}</span>
-                        ${escapeHtml(app.company || 'Unknown')}
-                    </span>
-                    <span class="col-role">${escapeHtml(app.role || 'Unknown')}</span>
-                    <span class="col-status">
-                        <span class="status-pill status-${(app.status || 'applied').toLowerCase()}">
-                            <span class="status-dot"></span>
-                            ${escapeHtml(app.status || 'Applied')}
-                        </span>
-                    </span>
-                    <span class="col-date">${formatDate(app.applied_date)}</span>
-                    <span class="col-updated">${formatRelative(app.last_updated)}</span>
-                </div>
-            `).join('');
-
-            // Add click handlers
-            document.querySelectorAll('.grid-row').forEach(row => {
-                row.addEventListener('click', () => selectApplication(row.dataset.id));
+        // ================= Views: each renders from state only =================
+        function renderShell(s) {
+            document.body.dataset.view = s.view;
+            document.body.dataset.panel = s.view === 'applications' && s.selectedId != null ? 'open' : 'closed';
+            Object.entries(VIEW_IDS).forEach(([key, id]) => { $(id).hidden = key !== s.view; });
+            document.querySelectorAll('.rail-item').forEach(a => {
+                a.dataset.view === VIEW_IDS[s.view] ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
             });
         }
 
-        // Select application
-        function selectApplication(rowId) {
-            const app = allApplications.find(a => a.row_index == rowId);
+        function renderSync(s) {
+            const line = document.querySelector('.sync-status');
+            line.dataset.tone = s.load === 'error' ? 'error' : 'ok';
+            $('aiStatus').textContent =
+                s.load === 'loading' ? 'Loading…' :
+                s.load === 'error' ? (s.syncedAt ? `Refresh failed. Showing data from ${fmt.time.format(s.syncedAt)}` : 'Can’t reach the server') :
+                `Synced at ${fmt.time.format(s.syncedAt)}`;
+            const stale = s.apps.filter(isStale).length;
+            $('aiHint').textContent = stale ? `${plural(stale, 'application')} silent for 14+ days` : '';
+        }
+
+        function renderOverview(s) {
+            const c = countBy(s.apps);
+            const total = s.stats.total ?? s.apps.length;
+            const failed = s.load === 'error' && !s.apps.length;
+            $('rackMessage').replaceChildren(failed ? emptyState('error') : (s.load === 'ready' && !total ? emptyState('none') : ''));
+
+            STATUSES.forEach(st => {
+                document.querySelector(`[data-count="${st}"]`).textContent = s.load === 'ready' ? c[st] : '—';
+                const ticks = document.querySelector(`[data-ticks="${st}"]`);
+                const shown = Math.min(c[st], 60);
+                ticks.replaceChildren(...Array.from({ length: shown }, () => document.createElement('i')));
+                if (c[st] > shown) ticks.append(Object.assign(document.createElement('span'), { textContent: `+${c[st] - shown}` }));
+            });
+
+            const ready = s.load === 'ready';
+            const med = medianReplyDays(s.apps);
+            const rate = total ? (c.Interview + c.Offer) / total : 0;
+            $('totalCount').textContent = ready ? total : '—';
+            $('interviewRate').textContent = ready && total ? `${Math.round(rate * 100)}%` : '—';
+            $('responseTime').textContent = med === null ? '—' : plural(Math.round(med), 'day');
+            $('ghostedCount').textContent = ready ? s.apps.filter(isStale).length : '—';
+
+            const list = $('dashboardLatestList');
+            if (failed) list.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'Activity appears once the server responds.' }));
+            else if (ready && !total) list.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'No activity yet.' }));
+            else if (ready) {
+                const ts = a => (parseDate(a.last_updated) || parseDate(a.applied_date) || new Date(0)).getTime();
+                list.replaceChildren(...[...s.apps].sort((a, b) => ts(b) - ts(a)).slice(0, 6).map(activityItem));
+            }
+
+            const open = c.Applied + c.Assessment;
+            if (total >= 5) {
+                $('predInterviews').textContent = `About ${Math.round(open * rate)}`;
+                $('predInterviewsNote').textContent = `likely interviews from ${plural(open, 'open application')}, at your ${Math.round(rate * 100)}% rate so far.`;
+            } else {
+                $('predInterviews').textContent = '—';
+                $('predInterviewsNote').textContent = 'Needs at least 5 tracked applications to estimate interviews.';
+            }
+            $('predResponseDays').textContent = med === null ? '—' : plural(Math.round(med), 'day');
+        }
+
+        let tableKey = '';
+        function renderApplications(s) {
+            $('appTable').setAttribute('aria-busy', String(s.load === 'loading'));
+            if ($('searchInput').value !== s.query) $('searchInput').value = s.query;
+            document.querySelectorAll('#filterChips .chip').forEach(chip => {
+                chip.setAttribute('aria-pressed', String(chip.dataset.status === s.filter));
+                chip.querySelector('[data-slot="count"]').textContent = s.load === 'ready' ? s.apps.filter(filterFn(chip.dataset.status)).length : '';
+            });
+
+            // Rebuild rows only when the visible set changes, so focus survives selection.
+            const key = [s.apps, s.query, s.filter, s.load].map(v => (Array.isArray(v) ? s.syncedAt : v)).join('|');
+            if (key !== tableKey) {
+                tableKey = key;
+                const rows = visibleApps(s);
+                const total = s.apps.length;
+                const body = $('gridBody');
+                const emptyRow = (variant) => {
+                    const tr = document.createElement('tr'); const td = document.createElement('td');
+                    td.colSpan = 5; td.append(emptyState(variant)); tr.append(td); return tr;
+                };
+                if (s.load === 'loading') { /* keep skeleton */ }
+                else if (s.load === 'error' && !total) body.replaceChildren(emptyRow('error'));
+                else if (!total) body.replaceChildren(emptyRow('none'));
+                else if (!rows.length) body.replaceChildren(emptyRow('filtered'));
+                else body.replaceChildren(...rows.map(appRow));
+                $('resultCount').textContent = s.load !== 'ready' ? '' : rows.length === total ? plural(total, 'application') : `Showing ${rows.length} of ${total}`;
+            }
+            document.querySelectorAll('#gridBody .row').forEach(tr => {
+                const btn = tr.querySelector('.row-open');
+                if (!btn) return;
+                tr.dataset.id == s.selectedId ? btn.setAttribute('aria-current', 'true') : btn.removeAttribute('aria-current');
+            });
+        }
+
+        function renderInspector(s) {
+            const app = selectedApp(s);
+            $('inspectorEmpty').hidden = !!app;
+            $('inspectorContent').hidden = !app;
             if (!app) return;
 
-            selectedApp = app;
+            $('inspectorLogo').textContent = initial(app.company);
+            $('inspectorCompany').textContent = app.company || 'Unknown company';
+            $('inspectorRole').textContent = app.role || 'Role not detected';
+            $('inspectorStatus').replaceChildren(badge(statusOf(app)));
+            $('detectionReason').textContent = app.detection_reason || 'No reason was recorded.';
+            $('emailSubject').textContent = app.email_subject || 'No subject recorded.';
+            $('inspectorGmailLink').hidden = !app.thread_id;
 
-            // Update selected state
-            document.querySelectorAll('.grid-row').forEach(r => r.classList.remove('selected'));
-            document.querySelector(`[data-id="${rowId}"]`).classList.add('selected');
-
-            // Show inspector
-            document.getElementById('inspectorContent').style.display = 'block';
-            document.querySelector('.inspector-empty').style.display = 'none';
-
-            // Update inspector content
-            document.getElementById('inspectorLogo').textContent = (app.company || 'U')[0].toUpperCase();
-            document.getElementById('inspectorCompany').textContent = app.company || 'Unknown';
-            document.getElementById('inspectorRole').textContent = app.role || 'Unknown Position';
-            document.getElementById('inspectorStatus').textContent = app.status || 'Applied';
-            document.getElementById('inspectorStatus').className = `inspector-status status-${(app.status || 'applied').toLowerCase()}`;
-            document.getElementById('detectionReason').textContent = app.detection_reason || 'No detection reason available';
-            document.getElementById('emailSubject').textContent = app.email_subject || 'No email subject';
-
-            // Update View Email button visibility
-            const viewEmailBtn = document.getElementById('inspectorGmailLink');
-            if (app.thread_id) {
-                viewEmailBtn.style.display = 'flex';
-            } else {
-                viewEmailBtn.style.display = 'none';
-            }
-
-            // Render Timeline
-            const timelineContainer = document.getElementById('statusTimeline');
-            let timelineHtml = '';
             let timeline = [];
-            
-            try {
-                if (typeof app.timeline === 'string') {
-                    timeline = JSON.parse(app.timeline);
-                } else if (Array.isArray(app.timeline)) {
-                    timeline = app.timeline;
-                }
-            } catch (e) {
-                console.error("Failed to parse timeline:", e);
-            }
+            try { timeline = typeof app.timeline === 'string' ? JSON.parse(app.timeline || '[]') : (app.timeline || []); }
+            catch (e) { console.error('Bad timeline JSON:', e); }
+            if (!Array.isArray(timeline) || !timeline.length) timeline = [{ stage: statusOf(app), date: app.applied_date }];
+            $('statusTimeline').replaceChildren(...timeline.map((ev, i) => timelineItem(ev, i === timeline.length - 1)));
 
-            if (timeline && timeline.length > 0) {
-                timelineHtml = timeline.map((event, i) => {
-                    const isLast = i === timeline.length - 1;
-                    const dateObj = new Date(event.date);
-                    const dateStr = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-                    return `
-                        <div class="timeline-item ${isLast ? 'active' : ''}">
-                            <span class="timeline-dot"></span>
-                            <span class="timeline-label">${escapeHtml(event.stage)}</span>
-                            <span class="timeline-date">${dateStr}</span>
-                        </div>
-                    `;
-                }).join('');
-            } else {
-                // Fallback to basic if no timeline data
-                timelineHtml = `
-                    <div class="timeline-item active">
-                        <span class="timeline-dot"></span>
-                        <span class="timeline-label">${escapeHtml(app.status || 'Applied')}</span>
-                        <span class="timeline-date">${formatDate(app.applied_date)}</span>
-                    </div>
-                `;
-            }
-            timelineContainer.innerHTML = timelineHtml;
-
-            // Add entrance animation
-            document.getElementById('inspectorContent').classList.add('animate-in');
-            setTimeout(() => {
-                document.getElementById('inspectorContent').classList.remove('animate-in');
-            }, 300);
-        }
-
-        // Filter applications
-        function filterApplications() {
-            const search = document.getElementById('searchInput').value.toLowerCase();
-            const activeChip = document.querySelector('.chip.active');
-            const statusFilter = activeChip ? activeChip.dataset.status : '';
-
-            const filtered = allApplications.filter(app => {
-                const matchesSearch = !search ||
-                    (app.company || '').toLowerCase().includes(search) ||
-                    (app.role || '').toLowerCase().includes(search);
-                let matchesStatus = true;
-                if (statusFilter === 'latest') {
-                    try {
-                        const dateStr = app.last_updated || app.applied_date;
-                        if (dateStr) {
-                            const date = new Date(dateStr.replace(' ', 'T'));
-                            const now = new Date();
-                            const diffDays = (now - date) / (1000 * 60 * 60 * 24);
-                            matchesStatus = diffDays <= 7;
-                        } else {
-                            matchesStatus = false;
-                        }
-                    } catch (e) {
-                        matchesStatus = false;
-                    }
-                } else if (statusFilter) {
-                    matchesStatus = app.status === statusFilter;
-                }
-                
-                return matchesSearch && matchesStatus;
+            $('inspectorActions').dataset.mode = s.panelMode;
+            document.querySelectorAll('#flagOptionsContainer input').forEach(r => {
+                const current = r.value === statusOf(app);
+                r.disabled = current;
+                r.closest('label').dataset.current = String(current);
+                if (s.panelMode === 'details') r.checked = false;
             });
 
-            renderGrid(filtered);
+            const saving = s.busy === 'saving', removing = s.busy === 'removing';
+            $('btnSaveFlag').disabled = saving;
+            $('btnSaveFlag').textContent = saving ? 'Saving…' : 'Save status';
+            $('btnJunk').disabled = removing;
+            $('btnJunk').textContent = removing ? 'Removing…' : 'Not an application';
+
+            const msg = $('inspectorMessage');
+            msg.textContent = s.notice ? s.notice.text : '';
+            msg.dataset.tone = s.notice ? s.notice.tone : '';
         }
 
-        // Update intel bar
-        function updateIntelBar() {
-            document.getElementById('responseTime').textContent = '6.3 days';
-        }
+        let chartKey = '';
+        let charts = {};
+        function renderInsights(s) {
+            document.querySelectorAll('.chart-toggle').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.range) === s.rangeDays)));
+            if (s.view !== 'insights') return;
+            const note = $('chartNote');
+            if (typeof Chart === 'undefined') { note.textContent = 'Loading charts…'; setTimeout(() => renderInsights(store.get()), 300); return; }
+            if (!s.apps.length) { note.textContent = s.load === 'ready' ? 'Charts appear once applications are tracked.' : ''; return; }
+            note.textContent = '';
+            const key = `${s.syncedAt}|${s.rangeDays}`;
+            if (key === chartKey) return;
+            chartKey = key;
 
-        // Update AI status
-        function updateAIStatus() {
-            const now = new Date();
-            document.getElementById('aiStatus').textContent = `AI last analyzed this just now`;
+            const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+            Chart.defaults.font.family = css('--font-body');
+            Chart.defaults.color = css('--ink-3');
+            const noMotion = matchMedia('(prefers-reduced-motion: reduce)').matches ? false : undefined;
+            const axes = { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: css('--rule') } }, x: { grid: { display: false } } };
+            Object.values(charts).forEach(c => c.destroy());
 
-            const pending = allApplications.filter(a => a.status === 'Applied').length;
-            if (pending > 0) {
-                document.getElementById('aiHint').textContent = `${Math.min(pending, 5)} applications likely to update soon`;
-            }
-        }
-
-        // Helpers
-        function escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text || '';
-            return div.innerHTML;
-        }
-
-        function formatDate(dateStr) {
-            if (!dateStr) return '—';
-            try {
-                const date = new Date(dateStr);
-                return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            } catch {
-                return dateStr;
-            }
-        }
-
-        function formatRelative(dateStr) {
-            if (!dateStr) return '—';
-            try {
-                const date = new Date(dateStr.replace(' ', 'T'));
-                const now = new Date();
-                const diff = Math.floor((now - date) / (1000 * 60 * 60 * 24));
-                if (diff === 0) return 'Today';
-                if (diff === 1) return 'Yesterday';
-                if (diff < 7) return `${diff}d ago`;
-                return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            } catch {
-                return dateStr;
-            }
-        }
-
-        // Event listeners
-        document.getElementById('searchInput').addEventListener('input', filterApplications);
-
-        document.querySelectorAll('.chip').forEach(chip => {
-            chip.addEventListener('click', () => {
-                document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-                chip.classList.add('active');
-                filterApplications();
-            });
-        });
-
-        // Intel card click handlers
-        document.querySelectorAll('.intel-card').forEach(card => {
-            card.addEventListener('click', () => {
-                const filter = card.dataset.filter;
-                if (filter === 'interview') {
-                    document.querySelector('[data-status="Interview"]').click();
-                } else if (filter === 'all') {
-                    document.querySelector('[data-status=""]').click();
-                }
-            });
-        });
-
-        // Keyboard navigation
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                const rows = document.querySelectorAll('.grid-row');
-                if (rows.length === 0) return;
-                
-                const selected = document.querySelector('.grid-row.selected');
-                let index = selected ? parseInt(selected.dataset.index) : -1;
-
-                if (e.key === 'ArrowDown') index = Math.min(index + 1, rows.length - 1);
-                else index = Math.max(index - 1, 0);
-
-                selectApplication(rows[index].dataset.id);
-            }
-        });
-
-        // View Routing Logic
-        document.querySelectorAll('.rail-item').forEach(item => {
-            item.addEventListener('click', (e) => {
-                e.preventDefault();
-                const viewId = item.dataset.view;
-                if (!viewId) return;
-
-                // Update active state in nav
-                document.querySelectorAll('.rail-item').forEach(i => i.classList.remove('active'));
-                item.classList.add('active');
-
-                // Switch view visibility
-                document.querySelectorAll('.view-section').forEach(view => {
-                    view.classList.remove('active');
-                    view.style.display = 'none';
-                });
-                const targetView = document.getElementById(viewId);
-                if (targetView) {
-                    targetView.classList.add('active');
-                    targetView.style.display = 'flex';
-                }
-
-                // Show inspector only on applications view
-                const inspector = document.getElementById('inspectorPanel');
-                if (viewId === 'viewApplications') {
-                    inspector.style.display = 'flex';
-                } else {
-                    inspector.style.display = 'none';
-                }
-
-                // Handle specific view rendering
-                if (viewId === 'viewInsights') {
-                    renderCharts();
-                } else if (viewId === 'viewDashboard') {
-                    updateDashboard();
-                }
-            });
-        });
-
-        // Dashboard Logic
-        function updateDashboard() {
-            // Populate Latest Activity
-            const sortedApps = [...allApplications].sort((a, b) => {
-                const dateA = new Date((a.last_updated || '').replace(' ', 'T') || a.applied_date || 0);
-                const dateB = new Date((b.last_updated || '').replace(' ', 'T') || b.applied_date || 0);
-                return dateB - dateA;
-            }).slice(0, 5);
-
-            const listEl = document.getElementById('dashboardLatestList');
-            if (sortedApps.length === 0) {
-                if (listEl) listEl.innerHTML = '<div style="color: var(--text-secondary); font-size: 14px;">No recent activity</div>';
-            } else {
-                if (listEl) {
-                    listEl.innerHTML = sortedApps.map(app => `
-                        <div class="latest-item">
-                            <div>
-                                <div class="latest-company">${escapeHtml(app.company || 'Unknown')}</div>
-                                <div class="latest-role">${escapeHtml(app.role || 'Position')}</div>
-                            </div>
-                            <div class="latest-status status-${(app.status || 'applied').toLowerCase()}">${app.status || 'Applied'}</div>
-                        </div>
-                    `).join('');
-                }
-            }
-
-            // Predictions
-            const total = allApplications.length;
-            if (total > 0) {
-                const activeApps = allApplications.filter(a => a.status === 'Applied' || a.status === 'Assessment');
-                const predictedInterviews = Math.ceil(activeApps.length * 0.05);
-                const elPredInt = document.getElementById('predInterviews');
-                if (elPredInt) elPredInt.textContent = `~${predictedInterviews}`;
-
-                const elPredResp = document.getElementById('predResponseDays');
-                if (elPredResp) elPredResp.textContent = '7.2 days';
-            }
-        }
-
-        // Charts Logic
-        let velocityChartInst = null;
-        let statusChartInst = null;
-        let currentChartRange = 30; // default month
-
-        document.querySelectorAll('.chart-toggle').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.chart-toggle').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                if (btn.dataset.range === 'week') currentChartRange = 7;
-                if (btn.dataset.range === 'month') currentChartRange = 30;
-                if (btn.dataset.range === 'quarter') currentChartRange = 90;
-                renderCharts(currentChartRange);
-            });
-        });
-
-        function renderCharts(days = currentChartRange) {
-            if (allApplications.length === 0) return;
-
-            // Status Bar Chart
-            const statusCounts = { 'Applied': 0, 'Assessment': 0, 'Interview': 0, 'Rejected': 0 };
-            allApplications.forEach(app => {
-                const s = app.status || 'Applied';
-                if (statusCounts[s] !== undefined) statusCounts[s]++;
+            const c = countBy(s.apps);
+            $('statusChart').setAttribute('aria-label', 'Applications by status: ' + STATUSES.map(st => `${st} ${c[st]}`).join(', '));
+            charts.status = new Chart($('statusChart'), {
+                type: 'bar',
+                data: { labels: STATUSES, datasets: [{ data: STATUSES.map(st => c[st]), backgroundColor: STATUSES.map(st => css(`--${st.toLowerCase()}`)), borderRadius: 2, maxBarThickness: 40 }] },
+                options: { responsive: true, maintainAspectRatio: false, animation: noMotion, plugins: { legend: { display: false } }, scales: axes },
             });
 
-            const ctxStatus = document.getElementById('statusChart');
-            if (ctxStatus) {
-                if (statusChartInst) statusChartInst.destroy();
-                statusChartInst = new Chart(ctxStatus.getContext('2d'), {
-                    type: 'bar',
-                    data: {
-                        labels: ['Applied', 'Assessment', 'Interview', 'Rejected'],
-                        datasets: [{
-                            label: 'Applications',
-                            data: [statusCounts['Applied'], statusCounts['Assessment'], statusCounts['Interview'], statusCounts['Rejected']],
-                            backgroundColor: ['#eab308', '#f97316', '#a855f7', '#ef4444'],
-                            borderRadius: 8,
-                            barThickness: 40
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: { legend: { display: false } },
-                        scales: {
-                            y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
-                            x: { grid: { display: false }, ticks: { color: '#94a3b8' } }
-                        }
-                    }
-                });
-            }
-
-            // Velocity Line Chart (Dynamic Days)
-            const dateCounts = {};
-            const now = new Date();
-            for (let i=days-1; i>=0; i--) {
-                const d = new Date(now);
-                d.setDate(now.getDate() - i);
-                dateCounts[d.toISOString().split('T')[0]] = 0;
-            }
-
-            allApplications.forEach(app => {
-                if (app.applied_date) {
-                    const d = app.applied_date.split(' ')[0];
-                    if (dateCounts[d] !== undefined) dateCounts[d]++;
-                }
+            const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+            const buckets = new Map(), labels = [];
+            for (let i = s.rangeDays - 1; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); buckets.set(dayKey(d), 0); labels.push(fmt.short.format(d)); }
+            s.apps.forEach(a => { const d = parseDate(a.applied_date); if (d && buckets.has(dayKey(d))) buckets.set(dayKey(d), buckets.get(dayKey(d)) + 1); });
+            const values = [...buckets.values()];
+            $('velocityChart').setAttribute('aria-label', `${plural(values.reduce((x, y) => x + y, 0), 'application')} sent in the last ${s.rangeDays} days`);
+            const ink = css('--ink');
+            charts.velocity = new Chart($('velocityChart'), {
+                type: 'bar',
+                data: { labels, datasets: [{ data: values, backgroundColor: ink, borderRadius: 1, maxBarThickness: 18 }] },
+                options: { responsive: true, maintainAspectRatio: false, animation: noMotion, plugins: { legend: { display: false } }, scales: { ...axes, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } } },
             });
-
-            const ctxVelocity = document.getElementById('velocityChart');
-            if (ctxVelocity) {
-                if (velocityChartInst) velocityChartInst.destroy();
-                velocityChartInst = new Chart(ctxVelocity.getContext('2d'), {
-                    type: 'line',
-                    data: {
-                        labels: Object.keys(dateCounts).map(d => { const p = d.split('-'); return `${p[1]}/${p[2]}`; }),
-                        datasets: [{
-                            label: 'Applications Applied',
-                            data: Object.values(dateCounts),
-                            borderColor: '#3b82f6',
-                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                            borderWidth: 3,
-                            tension: 0.4,
-                            fill: true,
-                            pointBackgroundColor: '#3b82f6'
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: { legend: { display: false } },
-                        scales: {
-                            y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
-                            x: { grid: { display: false }, ticks: { color: '#94a3b8', maxTicksLimit: 10 } }
-                        }
-                    }
-                });
-            }
         }
 
-        // Sequentially load data to avoid thread-safety issues with Google API client
-        async function loadData() {
-            await fetchApplications();
-            await fetchStats();
-            
-            const activeNav = document.querySelector('.rail-item.active');
-            if (activeNav) {
-                const viewId = activeNav.dataset.view;
-                if (viewId === 'viewDashboard') updateDashboard();
-                if (viewId === 'viewInsights') renderCharts();
-            }
+        function syncUrl(s) {
+            const p = new URLSearchParams();
+            if (s.query) p.set('q', s.query);
+            if (s.filter) p.set('status', s.filter);
+            if (s.view === 'applications' && s.selectedId != null) p.set('app', s.selectedId);
+            const url = `${location.pathname}${p.toString() ? '?' + p : ''}#${s.view}`;
+            if (url !== location.pathname + location.search + location.hash) history.replaceState(null, '', url);
         }
 
-        // Initial load
-        loadData();
+        [renderShell, renderSync, renderOverview, renderApplications, renderInspector, renderInsights, syncUrl].forEach(fn => store.subscribe(fn));
 
-        // Auto-refresh
-        setInterval(loadData, 60000);
+        // ================= Events: translate DOM input into actions =================
+        const focusHeading = (view) => $(VIEW_IDS[view]).querySelector('h1').focus();
+        const isDrawer = () => matchMedia('(max-width: 1199px)').matches;
 
-        // Email Modal Logic
-        const modal = document.getElementById('emailModal');
-        const closeBtn = document.getElementById('closeModalBtn');
-        const viewEmailBtn = document.getElementById('inspectorGmailLink');
-        const iframe = document.getElementById('emailIframe');
-        const loader = document.getElementById('emailLoader');
-
-        closeBtn.onclick = () => {
-            modal.style.display = 'none';
-            iframe.style.display = 'none';
-        };
-
-        window.onclick = (e) => {
-            if (e.target == modal) {
-                modal.style.display = 'none';
-                iframe.style.display = 'none';
-            }
-        };
-
-        viewEmailBtn.addEventListener('click', async (e) => {
+        document.querySelectorAll('.rail-item:not([data-external])').forEach(a => a.addEventListener('click', (e) => {
             e.preventDefault();
-            if (!selectedApp || !selectedApp.thread_id) return;
-            
-            modal.style.display = 'flex';
-            iframe.style.display = 'none';
-            loader.style.display = 'block';
-            loader.innerHTML = 'Loading email...';
-            
+            const view = Object.keys(VIEW_IDS).find(k => VIEW_IDS[k] === a.dataset.view);
+            actions.showView(view);
+            focusHeading(view);
+        }));
+        window.addEventListener('hashchange', () => actions.showView(location.hash.slice(1)));
+
+        $('searchInput').addEventListener('input', (e) => actions.setQuery(e.target.value));
+        $('filterChips').addEventListener('click', (e) => { const chip = e.target.closest('.chip'); if (chip) actions.setFilter(chip.dataset.status); });
+        document.querySelectorAll('.chart-toggle').forEach(b => b.addEventListener('click', () => actions.setRange(Number(b.dataset.range))));
+
+        document.addEventListener('click', (e) => {
+            const t = e.target.closest('[data-action], [data-goto-status], [data-open-id]');
+            if (!t) return;
+            if (t.dataset.action === 'retry') actions.load();
+            else if (t.dataset.action === 'clear-filters') { actions.clearFilters(); $('searchInput').focus(); }
+            else if ('gotoStatus' in t.dataset) { actions.browse(t.dataset.gotoStatus); focusHeading('applications'); }
+            else if (t.dataset.openId) { actions.browse(''); actions.select(t.dataset.openId); $('inspectorCompany').focus(); }
+        });
+
+        $('gridBody').addEventListener('click', (e) => {
+            const row = e.target.closest('tr[data-id]');
+            if (!row) return;
+            actions.select(row.dataset.id);
+            if (isDrawer()) $('inspectorCompany').focus();
+        });
+        $('gridBody').addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            const btns = [...document.querySelectorAll('#gridBody .row-open')];
+            const i = btns.indexOf(document.activeElement);
+            if (i < 0) return;
+            e.preventDefault();
+            const next = btns[Math.max(0, Math.min(btns.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+            next.focus();
+            actions.select(next.closest('tr').dataset.id);
+        });
+
+        function closeDetails() {
+            const id = store.get().selectedId;
+            actions.deselect();
+            document.querySelector(`#gridBody tr[data-id="${id}"] .row-open`)?.focus();
+        }
+        $('inspectorClose').addEventListener('click', closeDetails);
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.body.dataset.panel === 'open' && !$('emailModal').open) closeDetails();
+        });
+
+        $('btnFlag').addEventListener('click', () => {
+            actions.startCorrecting();
+            $('flagOptionsContainer').querySelector('input:not(:disabled)')?.focus();
+        });
+        $('btnCancelFlag').addEventListener('click', () => { actions.stopCorrecting(); $('btnFlag').focus(); });
+        $('inspectorFlagActions').addEventListener('submit', (e) => {
+            e.preventDefault();
+            actions.saveStatus(new FormData(e.target).get('status'));
+        });
+        $('btnJunk').addEventListener('click', () => {
+            const app = selectedApp(store.get());
+            if (!app) return;
+            const label = [app.company, app.role].filter(Boolean).join(' – ');
+            if (confirm(`Remove “${label}” from the tracker?\n\nThis can’t be undone, and future emails in this thread will be ignored.`)) actions.remove();
+        });
+
+        // Email dialog: a native <dialog> handles focus trapping and Escape.
+        const modal = $('emailModal'), iframe = $('emailIframe'), loader = $('emailLoader');
+        $('closeModalBtn').addEventListener('click', () => modal.close());
+        modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
+        modal.addEventListener('close', () => { iframe.hidden = true; iframe.srcdoc = ''; $('inspectorGmailLink').focus(); });
+        $('inspectorGmailLink').addEventListener('click', async () => {
+            const app = selectedApp(store.get());
+            if (!app || !app.thread_id) return;
+            $('emailModalTitle').textContent = app.email_subject || `Email from ${app.company || 'this company'}`;
+            iframe.hidden = true;
+            loader.hidden = false;
+            loader.textContent = 'Loading email…';
+            modal.showModal();
             try {
-                const response = await fetch(`/api/email/${selectedApp.thread_id}`);
-                const htmlContent = await response.text();
-                
-                iframe.srcdoc = htmlContent;
-                iframe.style.display = 'block';
-                loader.style.display = 'none';
-            } catch (error) {
-                console.error('Error fetching email:', error);
-                loader.innerHTML = '<span style="color: #ef4444;">Failed to load email.</span>';
+                const r = await fetch(`/api/email/${encodeURIComponent(app.thread_id)}`);
+                if (!r.ok) throw new Error(`Status ${r.status}`);
+                iframe.srcdoc = await r.text();
+                iframe.hidden = false;
+                loader.hidden = true;
+            } catch (err) {
+                console.error('Error fetching email:', err);
+                loader.replaceChildren(
+                    Object.assign(document.createElement('p'), { className: 'error-text', textContent: 'Couldn’t load this email.' }),
+                    Object.assign(document.createElement('p'), { textContent: 'The Gmail connection may need signing in again. Check the server log for details.' }));
             }
         });
 
-        // Flag Logic
-        let pendingStatus = null;
-        
-        document.getElementById('btnFlag').addEventListener('click', () => {
-            if (!selectedApp) return;
-            document.getElementById('inspectorStandardActions').style.display = 'none';
-            document.getElementById('inspectorFlagActions').style.display = 'flex';
-            
-            // Reset options
-            pendingStatus = null;
-            document.querySelectorAll('.status-option-btn').forEach(btn => {
-                btn.style.background = 'transparent';
-                btn.style.color = 'var(--text-primary)';
-                btn.disabled = false;
-                btn.style.opacity = '1';
-                
-                if (btn.dataset.val === selectedApp.status) {
-                    btn.disabled = true;
-                    btn.style.opacity = '0.5';
-                }
-            });
+        // ================= Start =================
+        const params = new URLSearchParams(location.search);
+        store.set({
+            view: VIEW_IDS[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard',
+            query: params.get('q') || '',
+            filter: params.get('status') || '',
+            selectedId: params.get('app'),
         });
-
-        document.getElementById('btnCancelFlag').addEventListener('click', () => {
-            document.getElementById('inspectorFlagActions').style.display = 'none';
-            document.getElementById('inspectorStandardActions').style.display = 'flex';
-        });
-
-        document.querySelectorAll('.status-option-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                if (btn.disabled) return;
-                
-                // Deselect all
-                document.querySelectorAll('.status-option-btn').forEach(b => {
-                    if (!b.disabled) {
-                        b.style.background = 'transparent';
-                        b.style.color = 'var(--text-primary)';
-                        b.style.borderColor = 'var(--border-color)';
-                    }
-                });
-                
-                // Select this one
-                btn.style.background = 'rgba(255, 255, 255, 0.1)';
-                btn.style.color = 'var(--accent-primary)';
-                btn.style.borderColor = 'var(--accent-primary)';
-                pendingStatus = btn.dataset.val;
-            });
-        });
-
-        document.getElementById('btnSaveFlag').addEventListener('click', async () => {
-            if (!selectedApp || !pendingStatus) return;
-            
-            const btn = document.getElementById('btnSaveFlag');
-            btn.textContent = 'Saving...';
-            btn.disabled = true;
-            
-            try {
-                const response = await fetch(`/api/applications/${selectedApp.row_index}/status`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: pendingStatus })
-                });
-                
-                if (response.ok) {
-                    // Refresh data
-                    await fetchApplications();
-                    await fetchStats();
-                    document.getElementById('inspectorFlagActions').style.display = 'none';
-                    document.getElementById('inspectorStandardActions').style.display = 'flex';
-                    // Re-select to update UI
-                    const newIndex = allApplications.findIndex(a => a.row_index === selectedApp.row_index);
-                    if (newIndex >= 0) selectApplication(newIndex);
-                }
-            } catch (error) {
-                console.error('Error saving status:', error);
-            } finally {
-                btn.textContent = 'Save';
-                btn.disabled = false;
-            }
-        });
-
-        // Junk Logic
-        document.getElementById('btnJunk').addEventListener('click', async () => {
-            if (!selectedApp) return;
-            
-            if (!confirm(`Are you sure you want to mark this email as Junk? It will be removed from your tracker and ignored in the future.`)) return;
-            
-            const btn = document.getElementById('btnJunk');
-            const originalText = btn.innerHTML;
-            btn.textContent = 'Junking...';
-            btn.disabled = true;
-            
-            try {
-                const response = await fetch(`/api/applications/${selectedApp.row_index}/junk`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        thread_id: selectedApp.thread_id
-                    })
-                });
-                
-                if (response.ok) {
-                    // Hide inspector and refresh grid
-                    document.getElementById('inspectorContent').style.display = 'none';
-                    document.querySelector('.inspector-empty').style.display = 'flex';
-                    await fetchApplications();
-                    await fetchStats();
-                }
-            } catch (error) {
-                console.error('Error junking application:', error);
-            } finally {
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-            }
-        });
+        actions.load();
+        setInterval(() => { if (!document.hidden) actions.load(); }, 60000);
+    })();
     </script>
 </body>
 

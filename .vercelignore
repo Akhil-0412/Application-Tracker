@@ -1,0 +1,13 @@
+credentials/
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+.venv/
+__pycache__/
+logs/
+tests/
+scripts/
+errors.md
+test_ssl.py
