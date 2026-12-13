@@ -19,7 +19,7 @@ Automatically tracks job applications from Gmail and logs them to Google Sheets.
 
 ### 2. Install Dependencies
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-applier.txt  # requirements.txt alone for the dashboard/email sync
 ```
 
 ### 3. Configure Environment

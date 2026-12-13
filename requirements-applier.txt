@@ -1,0 +1,5 @@
+-r requirements.txt
+# applier only (resume parsing + browser); kept out of requirements.txt so the Vercel bundle stays under 500 MB
+pymupdf
+python-docx
+playwright
