@@ -30,9 +30,6 @@ class TursoCursor:
                     parsed_row.append(base64.b64decode(col_obj["base64"] + "=" * (-len(col_obj["base64"]) % 4)))  # server omits padding
                 elif col_obj["type"] == "float":
                     parsed_row.append(float(col_obj["value"]))
-                elif col_obj["type"] == "blob":  # Hrana sends blobs as unpadded base64
-                    b64 = col_obj["base64"]
-                    parsed_row.append(base64.b64decode(b64 + "=" * (-len(b64) % 4)))
                 else:
                     parsed_row.append(col_obj["value"])
             res.append(Row(zip(cols, parsed_row)))

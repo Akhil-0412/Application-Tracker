@@ -202,7 +202,6 @@ AUTH = {"Authorization": "Basic " + __import__("base64").b64encode(b"u:pw").deco
 
 @pytest.fixture
 def resumes(client):
-    dash._write("CREATE TABLE resume_files (resume_id TEXT PRIMARY KEY, filename TEXT, pdf BLOB, uploaded_at TEXT)")
     for rid, name in (("ai_engineer_A", "Akhileshwar_Sanathana_AI_Engineer_A.pdf"), ("blend_B", "Akhileshwar_Sanathana_Blend_B.pdf"),
                       ("ml_engineer_A", "Akhileshwar_Sanathana_ML_Engineer_A.pdf")):
         dash._write("INSERT INTO resume_files VALUES (?,?,?,?)", (rid, name, PDF, "2026-12-01T10:00:00Z"))
@@ -226,14 +225,16 @@ def test_resume_download_is_attachment(resumes):
     assert resumes.get("/resumes/nope/download").status_code == 404
 
 
-def test_resumes_table_missing_is_graceful(client):
+def test_resumes_table_missing_is_graceful(client, monkeypatch):
+    def boom(*a, **k):
+        raise sqlite3.OperationalError("no such table: resume_files")  # SCHEMA now creates it; simulate DB trouble
+    monkeypatch.setattr(dash, "_rows", boom)
     r = client.get("/resumes")
     assert r.status_code == 200 and "Resumes are not available yet" in r.get_data(as_text=True)
     assert client.get("/resumes/ai_engineer_A/download").status_code == 404
 
 
 def test_resumes_empty_table(client):
-    dash._write("CREATE TABLE resume_files (resume_id TEXT PRIMARY KEY, filename TEXT, pdf BLOB, uploaded_at TEXT)")
     assert "No resumes uploaded yet" in client.get("/resumes").get_data(as_text=True)
 
 
