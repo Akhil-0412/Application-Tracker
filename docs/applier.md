@@ -19,7 +19,7 @@ The tracker's new job: find fresh early-career AI/ML/DS roles in the UK, score t
 - Never automate LinkedIn or Indeed. Never solve or bypass CAPTCHAs: pause and hand the browser to the user.
 - Never submit an application without explicit user confirmation of every assumed answer.
 - Never send name, email, phone or address to an LLM.
-- Tavily budget: <= 25 searches/day (free plan 1,000/month).
+- Tavily budget: <= 30 Tavily credits/day (free plan 1,000/month; search=1, extract=1 per 5 URLs; tracked in .cache/tavily_usage.json). Per run: 6 ATS searches + 6 UK-board searches + extract <=20 URLs (<=4). Boards are discovered through Tavily only (never fetched or auto-applied); non-ATS board links are stored as ats=other, gate review (manual apply).
 
 ## Interfaces between owners (A's UI calls these; integration happens after all three finish)
 - B: `src/applier/match/__init__.py` exposes `parse_resumes(folder) -> list[ResumeProfile]` and `score_listing(listing_id) -> list[MatchResult]` (all resumes, best first).

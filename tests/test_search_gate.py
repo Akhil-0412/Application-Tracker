@@ -22,6 +22,9 @@ def L(desc="", title="Graduate ML Engineer", loc="London, UK"):
     "5+ years of Python experience.",
     "You have at least 4 years in data science.",
     "3-5 years of commercial experience.",
+    "5+ years of experience required.",
+    "Minimum of 3 years' experience in ML.",
+    "3-5 years of experience.",
 ])
 def test_reject(desc):
     assert gate(L(desc))[0] == "reject", desc
@@ -35,6 +38,8 @@ def test_reject(desc):
     "0-3 years of experience, graduates welcome.",
     "1-2 years experience with PyTorch.",
     "Join a team of 30+ engineers; our 5 offices ...",
+    "We have 20+ years in fintech.",
+    "20+ years in fintech, trusted by thousands.",
 ])
 def test_false_positive_guards(desc):
     assert gate(L(desc)) == ("pass", [])

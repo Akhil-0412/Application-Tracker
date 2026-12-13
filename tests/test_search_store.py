@@ -40,12 +40,26 @@ def test_save_dedupe(tmpdb):
 
 def test_query_budget_and_coverage():
     for d in range(date(2026, 12, 1).toordinal(), date(2026, 12, 15).toordinal()):
-        qs = discover.build_queries(date.fromordinal(d))
-        assert len(qs) <= 12
-        for role in discover.ROLES:
-            assert any(role in q for q in qs), (d, role)
-    assert len(discover.build_queries(n=50)) == 12
+        qs = discover.build_queries(date.fromordinal(d), n=12)
+        assert len(qs) <= 12 and qs == discover.build_queries(date.fromordinal(d), n=12)
+        for t in discover.TITLES:
+            assert any(q.startswith(t) for q in qs), (d, t)
+        assert all(any(q.split(" -")[0].endswith(loc) for loc in discover.LOCS) for q in qs)
+    assert len(discover.build_queries(n=50)) == 12 and len(discover.build_queries()) == discover.ATS_SEARCHES
     assert discover.build_queries(date(2026, 12, 1)) != discover.build_queries(date(2026, 12, 2))
+
+
+@pytest.mark.parametrize("title,ok", [
+    ("Job Application for Graduate Data Scientist at Acme", True),
+    ("Job Application for Senior Data Scientist at Acme", False),
+    ("Job Application for Account Executive at Data Corp", False),
+    ("Machine Learning Intern 2027", True),
+    ("Principal ML Engineer", False),
+    ("Customer Success Manager", False),
+    ("", True), (None, True),
+])
+def test_title_ok(title, ok):
+    assert discover.title_ok(title) is ok
 
 
 def test_discover_budget_and_errors(tmp_path, monkeypatch):
@@ -57,12 +71,21 @@ def test_discover_budget_and_errors(tmp_path, monkeypatch):
         def __init__(s, bad): s.bad = bad
         def raise_for_status(s):
             if s.bad: raise RuntimeError("500")
-        def json(s): return {"results": [{"url": "https://jobs.lever.co/a/1"}]}
+        def json(s): return {"results": [{"url": "https://jobs.lever.co/a/1", "title": "T"}]}
 
     monkeypatch.setattr(discover.requests, "post", lambda *a, **k: posts.append(k) or R(len(posts) == 2))
-    urls, calls = discover.discover()
-    assert calls == 12 and urls == ["https://jobs.lever.co/a/1"]
-    assert posts[0]["json"]["time_range"] == "day" and posts[0]["headers"]["Authorization"] == "Bearer k"
-    assert discover.used_today() == 12
-    assert discover.discover()[1] == 12 and discover.used_today() == 24
-    assert discover.discover()[1] == 1 and discover.discover()[1] == 0  # 1 left, then refused
+    urls, credits = discover.discover()
+    assert credits == 6 and urls == {"https://jobs.lever.co/a/1": "T"}
+    assert posts[0]["json"]["time_range"] == "week" and posts[0]["headers"]["Authorization"] == "Bearer k"
+    assert "country" not in posts[0]["json"] and discover.used_today() == 6
+    discover.record(20)  # 26 of 30 used: only 4 credits left, the run stops at the budget
+    assert discover.discover()[1] == 4 and discover.used_today() == 30
+    assert discover.discover()[1] == 0 and discover.remaining() == 0
+
+
+def test_corrupt_usage_file_counts_as_cap_used(tmp_path, monkeypatch):
+    from src.applier.search import discover as D
+    f = tmp_path / "u.json"; f.write_text("{trunc")
+    monkeypatch.setattr(D, "USAGE_FILE", f)
+    assert D.remaining() <= 0
+    f.write_text("{}"); f.unlink(); D.record(3); assert D.used_today() == 3

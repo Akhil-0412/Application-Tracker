@@ -2,6 +2,8 @@
 
 import re
 
+from ..match.jd import years_required  # requirement-tied: ignores "20+ years in fintech" boilerplate
+
 I = re.I
 # Negation near "sponsor", unless it is "no sponsorship required/needed" or "do not require sponsorship".
 _SPONSOR_NO = re.compile(r"\b(?:no|not|unable to|cannot|can't|won't|will not|do not|does not|don't|doesn't)\b([^.,;\n]{0,40}?)\bsponsor\w*(.{0,15})", I)
@@ -9,11 +11,6 @@ _SPONSOR_NO2 = re.compile(r"sponsorship\s+(?:is\s+)?(?:not(?!\s+(?:required|need
 _CITIZEN = re.compile(r"british citizens?\s+only|uk\s+(?:nationals?|citizens?)\s+only|must be a (?:british|uk) (?:citizen|national)", I)
 _CLEARANCE = re.compile(r"(?i:security clearance)|\b(?:SC|DV|CTC)\b[ -]*(?:clearance|cleared|level)|\bSC\b/\bDV\b")
 _SENIOR = re.compile(r"\b(?:senior|sr\.?|lead|principal|staff|manager|head|director|vp|architect)\b", I)
-_YEARS = [re.compile(p, I) for p in (
-    r"(?:minimum(?: of)?|at least)\s*(?:[3-9]|\d\d)\s*\+?\s*years",
-    r"(?<![\d.-])(?:[3-9]|\d\d)\s*\+\s*years",
-    r"(?<![\d.-])(?:[3-9]|1\d)\s*(?:-|to)\s*\d+\s*years",
-    r"(?<![\d.-])[3-9]\s+years'?\s+(?:of\s+)?(?:\w+\s+){0,2}experience")]
 _RTW = re.compile(r"right to work[^.\n]{0,40}(?:now and|and in the future|in the future)", I)
 _UK = re.compile(r"\b(?:uk|u\.k\.|united kingdom|great britain|england|scotland|wales|northern ireland|london|manchester|"
                  r"birmingham|edinburgh|glasgow|leeds|bristol|cambridge|oxford|cardiff|belfast|sheffield|liverpool|"
@@ -47,7 +44,7 @@ def gate(l) -> tuple[str, list[str]]:
         rej.append("not an AI/ML/data role")
     if _SENIOR.search(l.title):
         rej.append("senior title")
-    if any(p.search(text) for p in _YEARS):
+    if (years_required(text) or 0) >= 3:
         rej.append("3+ years experience required")
     if _RTW.search(text):
         rev.append("right to work now and in the future")

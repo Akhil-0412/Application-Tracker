@@ -1,7 +1,12 @@
-"""Tavily discovery on ATS domains + a per-day search budget (<=25/day, free plan 1000/month)."""
+"""Tavily discovery on ATS domains + a per-day CREDIT budget (<=30/day, free plan 1000/month).
+
+Tavily credits (docs.tavily.com/documentation/api-credits): search basic=1, advanced=2; extract basic=1 per 5
+successful URLs, advanced=2 per 5 (failures are free); map 1 per 10 pages (2 with instructions); crawl = map + extract;
+research 4-250 (never used in the daily run). The usage file counts credits, not calls."""
 
 import json
 import os
+import re
 from datetime import date
 from pathlib import Path
 
@@ -10,49 +15,83 @@ import requests
 DOMAINS = ["boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.eu.lever.co",
            "jobs.ashbyhq.com", "apply.workable.com"]
 ROLES = ["AI Engineer", "Machine Learning Engineer", "Data Scientist", "Applied Scientist", "MLOps", "NLP",
-         "Computer Vision"]
-LEVELS = ["graduate", "junior", "associate", "intern", "entry level"]
-LOCS = ["UK", "London", "remote UK"]
-MAX_PER_RUN, DAILY_LIMIT = 12, 25
+         "Computer Vision"]  # keyword roles for Reed/Adzuna (sources.py)
+TITLES = ["Graduate Machine Learning Engineer", "Junior Data Scientist", "AI Engineer Graduate",
+          "Machine Learning Intern 2027", "Associate Data Scientist", "Graduate AI Engineer",
+          "Junior Machine Learning Engineer", "Applied Scientist Graduate", "Graduate Data Scientist",
+          "Junior AI Engineer"]
+LOCS = ["United Kingdom", "London", "UK"]
+# Tavily has no -term/quoted-phrase operators (semantic search); the negatives are only a soft hint, the title prefilter is the real guard.
+NEG = "-senior -staff -principal -manager"
+# Daily 30 credits; per run: ATS searches (basic) 6 + board searches (basic) 6 + extract <=20 URLs (<=4) = <=16.
+DAILY_CREDITS, ATS_SEARCHES, BOARD_SEARCHES, EXTRACT_URLS = 30, 6, 6, 20
+MAX_PER_RUN = max(ATS_SEARCHES, BOARD_SEARCHES)
 USAGE_FILE = Path(__file__).resolve().parents[3] / ".cache" / "tavily_usage.json"
 
 
-def build_queries(day: date | None = None, n: int = MAX_PER_RUN) -> list[str]:
-    """Deterministic, rotates daily; n<=12 consecutive roles-offsets so all 7 roles are covered when n>=7."""
+def build_queries(day: date | None = None, n: int = ATS_SEARCHES) -> list[str]:
+    """Deterministic, role-first, rotates daily; up to 12 consecutive offsets cover all 10 titles."""
     d = (day or date.today()).toordinal()
-    n = min(n, MAX_PER_RUN)
-    return [f"{LEVELS[(d + i) % 5]} {ROLES[(d + i) % 7]} {LOCS[(d + i // 2) % 3]}" for i in range(n)]
+    n = min(n, 12)
+    return [f"{TITLES[(d + i) % len(TITLES)]} {LOCS[(d + i // 2) % len(LOCS)]} {NEG}" for i in range(n)]
+
+
+_PREFIX = re.compile(r"^\s*job application for\s+", re.I)
+
+
+def title_ok(title: str | None) -> bool:
+    """Cheap pre-verification check on a Tavily result title; keeps the URL when the title is missing/unparseable."""
+    from .gate import _ROLE, _SENIOR
+    t = _PREFIX.sub("", title or "")
+    t = re.split(r"\s+(?:at|@)\s+", t)[0].strip()
+    return not t or (bool(_ROLE.search(t)) and not _SENIOR.search(t))
 
 
 def used_today() -> int:
     try:
         u = json.loads(USAGE_FILE.read_text())
         return u["count"] if u.get("date") == date.today().isoformat() else 0
-    except Exception:
+    except FileNotFoundError:
         return 0
+    except Exception:
+        return DAILY_CREDITS  # unreadable usage file: treat the cap as used rather than silently resetting it
 
 
-def _record(calls: int) -> None:
+def remaining() -> int:
+    return DAILY_CREDITS - used_today()
+
+
+def record(credits: int) -> None:
     USAGE_FILE.parent.mkdir(exist_ok=True)
-    USAGE_FILE.write_text(json.dumps({"date": date.today().isoformat(), "count": used_today() + calls}))
+    tmp = USAGE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"date": date.today().isoformat(), "count": used_today() + credits}))
+    os.replace(tmp, USAGE_FILE)  # atomic: a crash cannot leave a half-written file
 
 
-def discover() -> tuple[list[str], int]:
-    """Return (urls, tavily_calls_used). Stops at the daily budget; HTTP errors skip that query."""
-    key = os.getenv("TAVILY_API_KEY")
-    budget = min(MAX_PER_RUN, DAILY_LIMIT - used_today())
-    if not key or budget <= 0:
-        return [], 0
-    urls, calls = [], 0
-    for q in build_queries(n=budget):
-        calls += 1
+def post(path: str, payload: dict) -> dict:
+    """Single Tavily seam (tests mock requests.post); raises on HTTP error."""
+    r = requests.post(f"https://api.tavily.com/{path}", timeout=60,
+                      headers={"Authorization": f"Bearer {os.getenv('TAVILY_API_KEY')}"}, json=payload)
+    r.raise_for_status()
+    return r.json()
+
+
+def discover() -> tuple[dict[str, str], int]:
+    """Return ({url: title}, credits_used). 1 credit per basic search; stops at the daily budget; errors skip that query."""
+    if not os.getenv("TAVILY_API_KEY"):
+        return {}, 0
+    urls, credits = {}, 0
+    for q in build_queries(n=ATS_SEARCHES):
+        if remaining() <= 0:
+            break
+        credits += 1
+        record(1)  # charged per attempt, so a crash cannot hide spend
         try:
-            r = requests.post("https://api.tavily.com/search", timeout=30,
-                              headers={"Authorization": f"Bearer {key}"},
-                              json={"query": q, "time_range": "day", "max_results": 20, "include_domains": DOMAINS})
-            r.raise_for_status()
-            urls += [x["url"] for x in r.json().get("results", []) if x.get("url")]
+            # time_range=week + no country: day+country returned 5 URLs from 12 queries (too sparse); freshness is checked via the ATS date.
+            res = post("search", {"query": q, "time_range": "week", "max_results": 20, "include_domains": DOMAINS})
+            for x in res.get("results", []):
+                if x.get("url"):
+                    urls.setdefault(x["url"], x.get("title") or "")
         except Exception as e:
             print(f"tavily error for '{q}': {type(e).__name__}")
-    _record(calls)
-    return list(dict.fromkeys(urls)), calls
+    return urls, credits
