@@ -17,6 +17,13 @@ BOARD_BATCHES = [
     ["welcometothejungle.com", "wellfound.com", "workinstartups.com", "escapethecity.org", "linkedin.com/jobs"],
 ]
 _URL = re.compile(r"https?://[^\s)\]>\"'<]+")
+# Board search/category pages ("AI Engineer Jobs in Manchester") list many jobs; only single postings are worth extracting.
+_LIST_URL = re.compile(r"/q-|-jobs(?:[-/?.]|$)|/jobs/?(?:\?|$)|SRCH_|/jobs/[^/]+/in-", re.I)
+_LIST_TITLE = re.compile(r"\bjobs\b|open roles|vacancies|with salaries|updated daily", re.I)
+
+
+def is_posting(url: str, title: str) -> bool:
+    return not (_LIST_URL.search(url) or _LIST_TITLE.search(title or ""))
 
 
 def build_board_queries(day: date | None = None, n: int = d.BOARD_SEARCHES) -> list[tuple[str, list[str]]]:
@@ -37,7 +44,7 @@ def search_boards() -> tuple[dict[str, dict], int]:
         try:
             res = d.post("search", {"query": q, "time_range": "week", "max_results": 10, "include_domains": doms})
             for x in res.get("results", []):
-                if x.get("url") and d.title_ok(x.get("title")):
+                if x.get("url") and d.title_ok(x.get("title")) and is_posting(x["url"], x.get("title")):
                     found.setdefault(x["url"], {"title": x.get("title") or "", "content": x.get("content") or ""})
         except Exception as e:
             print(f"tavily board error: {type(e).__name__}")

@@ -58,3 +58,21 @@ def test_dedupe_prefers_ats():
     assert boards.dedupe([board, ats_l]) == [ats_l]
     assert boards.dedupe([ats_l, board]) == [ats_l]
     assert len(boards.dedupe([board, _L("Other Role", "Acme Ltd", "https://reed.co.uk/1", "other")])) == 1  # same url
+
+
+def test_is_posting_drops_search_and_category_pages():
+    lists = [
+        ("https://uk.indeed.com/q-data-science-intern-l-renfrew-jobs.html", "Data Science Intern Job in Renfrew (with Salaries)"),
+        ("https://www.totaljobs.com/jobs/ai-engineer/in-manchester", "Ai Engineer Jobs in Manchester"),
+        ("https://www.linkedin.com/jobs/handshake-ai-fellowship-jobs-worldwide?f_C=1", "Handshake Ai Fellowship Jobs"),
+        ("https://www.reed.co.uk/jobs/data-scientist-jobs-in-london", "Data Scientist"),
+        ("https://www.glassdoor.co.uk/Job/london-ml-jobs-SRCH_IL.0,6.htm", "ML engineer"),
+    ]
+    posts = [
+        ("https://www.glassdoor.co.uk/job-listing/ml-for-pdes-intern-zenithon-ai-JV_IC2671300.htm?jl=1", "Zenithon AI hiring ML for PDEs Intern Job in London"),
+        ("https://www.reed.co.uk/jobs/graduate-data-scientist/51234567", "Graduate Data Scientist"),
+        ("https://uk.indeed.com/viewjob?jk=abc123", "Junior ML Engineer - Acme"),
+        ("https://www.totaljobs.com/job/ai-engineer/acme-job12345", "AI Engineer"),
+    ]
+    assert not any(boards.is_posting(u, t) for u, t in lists)
+    assert all(boards.is_posting(u, t) for u, t in posts)
