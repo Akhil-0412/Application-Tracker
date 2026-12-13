@@ -577,3 +577,29 @@ textarea.field, input.field { width: min(100%, 60ch); }
 .run-state--dry_run_ready, .run-state--submitted { border-left-color: var(--offer); }
 .run-state--needs_user, .run-state--no_confirmation, .run-state--running { border-left-color: var(--assessment); }
 .run-state--refused, .run-state--error { border-left-color: var(--rejected); }
+
+/* Jobs: one line per job: company, role, site, age, score */
+.site-chips { margin-top: 8px; }
+.site-icon { width: 16px; height: 16px; border-radius: 3px; flex: none; }
+.job-rows { background: var(--sheet); border-top: 3px solid var(--ink); margin-top: 16px; }
+.job-row {
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) 9rem 5.5rem 11rem;
+    align-items: center; gap: 16px; padding: 12px 16px;
+    border-bottom: 1px solid var(--rule); color: var(--ink); text-decoration: none;
+    transition: background-color 0.15s;
+}
+.job-row:hover { background: color-mix(in srgb, var(--ink) 4%, var(--sheet)); }
+.job-row:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.job-row > span, .job-row > time { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jr-company { font-weight: 700; }
+.jr-role { color: var(--ink-2); }
+.jr-site { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); }
+.jr-ago { font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.jr-score { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.jr-score .score-bar { width: 80px; }
+@media (max-width: 720px) {
+    .job-row { grid-template-columns: 1fr auto; gap: 4px 12px; }
+    .jr-role { grid-column: 1; }
+    .jr-site, .jr-ago { grid-column: 1; }
+    .jr-score { grid-column: 2; grid-row: 1 / span 2; }
+}

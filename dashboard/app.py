@@ -188,6 +188,7 @@ def api_refresh():
 # ---------------------------------------------------------------------------
 import json
 import re
+from urllib.parse import urlparse
 import time
 from datetime import datetime, timezone
 
@@ -287,16 +288,44 @@ def jd_sections(text):
     return [(h, ps) for h, ps in out if ps or h]
 
 
+_SITE_NAMES = {"linkedin": "LinkedIn", "targetjobs": "TargetJobs", "cv-library": "CV-Library", "ashby": "Ashby",
+               "greenhouse": "Greenhouse", "lever": "Lever", "workable": "Workable", "reed": "Reed", "adzuna": "Adzuna"}
+
+
+def _site(row):
+    """(display name, domain for the favicon): the ATS for direct postings, else the job board from the URL."""
+    host = (urlparse(str(row.get("apply_url") or "")).hostname or "").lower()
+    parts = host.split(".")
+    name = parts[-3] if len(parts) >= 3 and parts[-2] in ("co", "ac", "org", "gov") else parts[-2] if len(parts) >= 2 else host
+    if row.get("ats") not in (None, "", "other"):
+        name = row["ats"]
+    return _SITE_NAMES.get(name, name.capitalize()), host
+
+
 def _listing(row):
+    row["site"], row["site_host"] = _site(row)
     row["gate_reasons"] = _json(row.get("gate_reasons"), [])
     row["ago"] = _ago(row.get("posted_at"))
     row["url_ok"] = str(row.get("apply_url") or "").lower().startswith(("http://", "https://"))  # untrusted: no javascript: links
     return row
 
 
+JOB_TABS = (("strong", "80%+"), ("below", "Below 80%"), ("unscored", "Not scored"), ("rejected", "Rejected"))
+STRONG = 80
+
+
+def _tab(l):
+    if l["gate"] == "reject":
+        return "rejected"
+    if not l["best"]:
+        return "unscored"
+    return "strong" if l["best"]["score"] >= STRONG else "below"
+
+
 @app.route("/jobs")
 def jobs():
-    show_rejected = request.args.get("rejected") == "1"
+    tab = request.args.get("tab") if request.args.get("tab") in dict(JOB_TABS) else "strong"
+    site = request.args.get("site", "")
     hit = _CACHE.get("jobs")
     if not hit or time.monotonic() - hit[0] > CACHE_TTL:
         hit = _CACHE["jobs"] = (time.monotonic(), _batch([
@@ -308,13 +337,17 @@ def jobs():
     for r in match_rows:
         if r["score"] is not None and r["score"] > best.get(r["listing_id"], {}).get("score", -1):
             best[r["listing_id"]] = {**_json(r["data"], {}), "score": r["score"], "resume_id": r["resume_id"]}
-    hidden = sum(1 for l in listings if l["gate"] == "reject")
     for l in listings:
         l["best"] = best.get(l["id"])
     listings.sort(key=lambda l: -l["best"]["score"] if l["best"] else 1)  # stable: newest posted first within ties; unscored last
-    if not show_rejected:
-        listings = [l for l in listings if l["gate"] != "reject"]
-    return render_template("jobs.html", listings=listings, show_rejected=show_rejected, hidden=hidden)
+    counts = {t: sum(_tab(l) == t for l in listings) for t, _ in JOB_TABS}
+    in_tab = [l for l in listings if _tab(l) == tab]
+    sites = {}
+    for l in in_tab:
+        sites.setdefault(l["site"], [l["site_host"], 0])[1] += 1
+    shown = [l for l in in_tab if not site or l["site"] == site]
+    return render_template("jobs.html", listings=shown, tabs=JOB_TABS, tab=tab, counts=counts,
+                           sites=sorted(sites.items(), key=lambda kv: -kv[1][1]), site=site)
 
 
 @app.route("/jobs/<listing_id>")

@@ -48,29 +48,33 @@ def client(tmp_path, monkeypatch):
     return dash.app.test_client()
 
 
-def test_list_hides_reject_by_default(client):
+def test_tabs_default_to_strong_and_hide_reject(client):
     html = client.get("/jobs").get_data(as_text=True)
-    assert "ML Engineer" in html and "3h ago" in html and "85" in html and "high chance" in html
-    assert "Rejected Role" not in html and "needs sponsorship" in html
-    assert "Rejected Role" in client.get("/jobs?rejected=1").get_data(as_text=True)
+    assert "ML Engineer" in html and "Acme" in html and "3h ago" in html and "85%" in html and "x.test" in html
+    assert "Rejected Role" not in html
+    assert "Rejected Role" in client.get("/jobs?tab=rejected").get_data(as_text=True)
 
 
-def test_score_bar_best_resume_and_sort(client):
-    for id_, title, posted in (("L3", "Unscored Role", NOW.isoformat()), ("L4", "Low Role", (NOW - timedelta(days=2)).isoformat()),
-                               ("L5", "Undated Role", None)):
-        dash._write("INSERT INTO listings (id,title,company,location,apply_url,source,posted_at,description,gate,gate_reasons)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?)", (id_, title, "Co", "London", f"https://x.test/{id_}", "lever", posted, "d", "pass", "[]"))
+def test_score_tabs_sort_and_site_filter(client):
+    for id_, title, posted, url in (("L3", "Unscored Role", NOW.isoformat(), "https://x.test/L3"),
+                                    ("L4", "Low Role", (NOW - timedelta(days=2)).isoformat(), "https://uk.linkedin.com/jobs/view/low-4"),
+                                    ("L5", "Mid Role", None, "https://targetjobs.co.uk/jobs/mid-5")):
+        dash._write("INSERT INTO listings (id,title,company,location,apply_url,source,ats,posted_at,description,gate,gate_reasons)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)", (id_, title, "Co", "London", url, "s", "other", posted, "d", "review", "[]"))
     dash._write("INSERT INTO match_results VALUES (?,?,?,?,?)", ("L4", "r_low", 40, json.dumps({"chance": "low"}), "now"))
     dash._write("INSERT INTO match_results VALUES (?,?,?,?,?)", ("L4", "r_best", 65, json.dumps({"chance": "med"}), "now"))
-    dash._write("INSERT INTO match_results VALUES (?,?,?,?,?)", ("L1", "ml_v2", 70, json.dumps(dict(MATCH, resume_id="ml_v2", score=70)), "now"))
+    dash._write("INSERT INTO match_results VALUES (?,?,?,?,?)", ("L5", "r", 70, json.dumps({}), "now"))
     dash.invalidate_cache()
-    html = client.get("/jobs").get_data(as_text=True)
-    assert html.index("ML Engineer") < html.index("Low Role") < html.index("Unscored Role") < html.index("Undated Role")
-    assert "85%" in html and "score-bar--good" in html and "ml_v1" in html and "ml_v2" not in html
-    assert "65%" in html and "score-bar--ok" in html and "r_best" in html and "r_low" not in html and "2d ago" in html
-    assert html.count("not scored") >= 4 and "unknown" in html  # 2 unscored: aria-label + text each
+    strong = client.get("/jobs").get_data(as_text=True)
+    assert "ML Engineer" in strong and "Low Role" not in strong and "score-bar--good" in strong
+    below = client.get("/jobs?tab=below").get_data(as_text=True)
+    assert below.index("Mid Role") < below.index("Low Role") and "65%" in below and "40%" not in below
+    assert "LinkedIn" in below and "TargetJobs" in below and "2d ago" in below and "ML Engineer" not in below
+    only = client.get("/jobs?tab=below&site=LinkedIn").get_data(as_text=True)
+    assert "Low Role" in only and "Mid Role" not in only
+    assert "Unscored Role" in client.get("/jobs?tab=unscored").get_data(as_text=True)
     d = client.get("/jobs/L1").get_data(as_text=True)
-    assert "85%" in d and "70%" in d
+    assert "85%" in d
 
 
 def test_empty_state(client, monkeypatch):
