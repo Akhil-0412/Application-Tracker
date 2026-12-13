@@ -1,4 +1,5 @@
 import json
+import time
 import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
@@ -42,6 +43,7 @@ def client(tmp_path, monkeypatch):
     c.commit()
     c.close()
     monkeypatch.setattr(dash, "_conn", conn)
+    dash.invalidate_cache()
     monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
     return dash.app.test_client()
 
@@ -54,7 +56,7 @@ def test_list_hides_reject_by_default(client):
 
 
 def test_empty_state(client, monkeypatch):
-    monkeypatch.setattr(dash, "_rows", lambda *a, **k: [])
+    monkeypatch.setattr(dash, "_batch", lambda *a, **k: [[], []])
     assert "python -m src.applier.search.run" in client.get("/jobs").get_data(as_text=True)
 
 
@@ -116,5 +118,56 @@ def test_500_hides_traceback(client, monkeypatch):
     mod = types.ModuleType("src.applier.match")
     mod.score_listing = lambda _id: 1 / 0
     monkeypatch.setitem(sys.modules, "src.applier.match", mod)
-    r = client.post("/api/jobs/L1/score")
-    assert r.status_code == 500 and "Traceback" not in r.get_data(as_text=True)
+    assert client.post("/api/jobs/L1/score").status_code == 200  # enqueued; the failure shows in the status poll
+    for _ in range(50):
+        st = client.get("/api/jobs/L1/score").get_json()
+        if st["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert st["status"] == "error" and "Traceback" not in json.dumps(st) and "division" not in json.dumps(st)
+
+
+def test_score_runs_in_background(client, monkeypatch):
+    import threading, types
+    gate = threading.Event()
+    mod = types.ModuleType("src.applier.match")
+    mod.score_listing = lambda _id: gate.wait(5) and [1, 2]
+    monkeypatch.setitem(sys.modules, "src.applier.match", mod)
+    assert client.get("/api/jobs/L9/score").get_json() == {"status": "idle"}
+    r = client.post("/api/jobs/L9/score")  # returns immediately while the job is blocked
+    assert r.get_json()["status"] == "running"
+    assert client.post("/api/jobs/L9/score").get_json()["status"] == "running"  # no second thread
+    gate.set()
+    for _ in range(50):
+        st = client.get("/api/jobs/L9/score").get_json()
+        if st["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert st == {"status": "done", "count": 2}
+
+
+def test_jobs_cache_ttl_and_invalidation(client, monkeypatch):
+    calls = []
+    real = dash._batch
+    monkeypatch.setattr(dash, "_batch", lambda s: calls.append(1) or real(s))
+    client.get("/jobs"); client.get("/jobs")
+    assert len(calls) == 1  # second hit served from cache
+    dash._write("UPDATE listings SET title='Renamed' WHERE id='L1'")
+    assert "Renamed" in client.get("/jobs").get_data(as_text=True) and len(calls) == 2
+    dash._CACHE["jobs"] = (dash._CACHE["jobs"][0] - dash.CACHE_TTL - 1, dash._CACHE["jobs"][1])
+    client.get("/jobs")
+    assert len(calls) == 3  # expired
+
+
+def test_detail_uses_one_batch(client, monkeypatch):
+    calls = []
+    real = dash._batch
+    monkeypatch.setattr(dash, "_batch", lambda s: calls.append(len(s)) or real(s))
+    assert client.get("/jobs/L1").status_code == 200 and calls == [3]
+
+
+def test_run_batch_sqlite():
+    from src.applier.db import run_batch
+    c = sqlite3.connect(":memory:")
+    cur = run_batch(c, [("CREATE TABLE t (a)", ()), ("INSERT INTO t VALUES (?)", (1,)), ("SELECT a FROM t", ())])
+    assert cur[2].fetchall() == [(1,)]

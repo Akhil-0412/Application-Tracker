@@ -152,7 +152,16 @@
     }));
     const runId = () => (form && form.dataset.run) || root.dataset.run;
     const actions = {
-        score: async () => { const j = await post('score'); return {msg: `Scored ${j.results.length} resume(s).`, reload: true}; },
+        score: async () => {
+            let j = await post('score');
+            while (j.status === 'running') {  // scoring runs in a background thread
+                out.textContent = 'Scoring in the background…';
+                await new Promise(r => setTimeout(r, 3000));
+                j = await (await fetch(`/api/jobs/${encodeURIComponent(id)}/score`)).json();
+            }
+            if (j.status !== 'done') throw new Error(j.error || 'Scoring status lost (server restarted?). Press Score again.');
+            return {msg: `Scored ${j.count} resume(s).`, reload: true};
+        },
         'dry-run': async () => {
             const resume_id = document.getElementById('resumeSel').value;
             const j = await post('dry-run', {resume_id});

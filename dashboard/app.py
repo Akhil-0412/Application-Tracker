@@ -188,6 +188,7 @@ def api_refresh():
 # ---------------------------------------------------------------------------
 import json
 import re
+import time
 from datetime import datetime, timezone
 
 ALWAYS_REVIEW = {"rtw", "sponsorship", "salary", "eeo"}
@@ -217,7 +218,29 @@ def _rows(sql, params=()):
             pass
 
 
+def _batch(stmts):
+    """Run several read statements on one connection (one HTTP request on Turso). Returns a list of row-dict lists."""
+    from src.applier.db import run_batch
+    conn = _conn()
+    try:
+        return [[dict(r) for r in cur.fetchall()] for cur in run_batch(conn, stmts)]
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+_CACHE = {}  # shortcut: per-process only, so other workers see changes after the TTL; fine for one dashboard
+CACHE_TTL = 30
+
+
+def invalidate_cache():
+    _CACHE.clear()
+
+
 def _write(sql, params=()):
+    invalidate_cache()
     conn = _conn()
     try:
         conn.execute(sql, params)
@@ -274,10 +297,15 @@ def _listing(row):
 @app.route("/jobs")
 def jobs():
     show_rejected = request.args.get("rejected") == "1"
-    listings = [_listing(r) for r in _rows(
-        "SELECT * FROM listings ORDER BY COALESCE(posted_at, found_at) DESC")]
+    hit = _CACHE.get("jobs")
+    if not hit or time.monotonic() - hit[0] > CACHE_TTL:
+        hit = _CACHE["jobs"] = (time.monotonic(), _batch([
+            ("SELECT * FROM listings ORDER BY COALESCE(posted_at, found_at) DESC", ()),
+            ("SELECT listing_id, data FROM match_results", ())]))
+    listing_rows, match_rows = hit[1]
+    listings = [_listing(dict(r)) for r in listing_rows]  # copy: _listing mutates
     best = {}
-    for r in _rows("SELECT listing_id, data FROM match_results"):
+    for r in match_rows:
         m = _json(r["data"], {})
         if m and m.get("score", -1) > best.get(r["listing_id"], {}).get("score", -1):
             best[r["listing_id"]] = m
@@ -291,14 +319,14 @@ def jobs():
 
 @app.route("/jobs/<listing_id>")
 def job_detail(listing_id):
-    rows = _rows("SELECT * FROM listings WHERE id = ?", (listing_id,))
+    rows, match_rows, runs = _batch([
+        ("SELECT * FROM listings WHERE id = ?", (listing_id,)),
+        ("SELECT data FROM match_results WHERE listing_id = ?", (listing_id,)),
+        ("SELECT * FROM apply_runs WHERE listing_id = ? ORDER BY created_at DESC LIMIT 1", (listing_id,))])
     if not rows:
         return render_template("job_detail.html", listing=None), 404
     listing = _listing(rows[0])
-    matches = sorted((_json(r["data"], {}) for r in _rows(
-        "SELECT data FROM match_results WHERE listing_id = ?", (listing_id,))),
-        key=lambda m: -m.get("score", 0))
-    runs = _rows("SELECT * FROM apply_runs WHERE listing_id = ? ORDER BY created_at DESC LIMIT 1", (listing_id,))
+    matches = sorted((_json(r["data"], {}) for r in match_rows), key=lambda m: -m.get("score", 0))
     run = runs[0] if runs else None
     questions, status = [], {"status": "none", "message": ""}
     if run:
@@ -333,12 +361,39 @@ def _call(module, fn):
         return jsonify({"error": f"Request failed: {type(e).__name__}"}), 500
 
 
+import threading as _threading
+_SCORE_LOCK = _threading.Lock()
+_SCORE_JOBS: dict = {}  # listing_id -> {"status": running|done|error, "count": int, "error": str}; one thread per listing
+
+
 @app.route("/api/jobs/<listing_id>/score", methods=["POST"])
 def api_job_score(listing_id):
+    """Enqueue scoring in a background thread (it takes a minute or more); poll GET for status."""
     def go():
-        from src.applier.match import score_listing
-        return {"results": [m.model_dump() for m in score_listing(listing_id)]}
+        from src.applier.match import score_listing  # ImportError -> 501, as before
+        import threading
+        with _SCORE_LOCK:
+            start = _SCORE_JOBS.get(listing_id, {}).get("status") != "running"
+            if start:
+                _SCORE_JOBS[listing_id] = {"status": "running"}
+        if start:
+
+            def work():
+                try:
+                    n = len(score_listing(listing_id))
+                    _SCORE_JOBS[listing_id] = {"status": "done", "count": n}
+                except Exception as e:
+                    print(f"score failed: {e!r}")
+                    _SCORE_JOBS[listing_id] = {"status": "error", "error": f"Scoring failed: {type(e).__name__}"}
+                invalidate_cache()
+            threading.Thread(target=work, daemon=True).start()
+        return _SCORE_JOBS[listing_id]
     return _call("src.applier.match", go)
+
+
+@app.route("/api/jobs/<listing_id>/score", methods=["GET"])
+def api_job_score_status(listing_id):
+    return jsonify(_SCORE_JOBS.get(listing_id, {"status": "idle"}))
 
 
 @app.route("/api/jobs/<listing_id>/dry-run", methods=["POST"])

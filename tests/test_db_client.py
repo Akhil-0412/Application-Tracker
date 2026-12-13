@@ -63,3 +63,20 @@ def test_db_client():
 
 if __name__ == "__main__":
     test_db_client()
+
+
+def test_turso_execute_many_is_one_post(monkeypatch):
+    from unittest.mock import MagicMock
+    from src import turso_client
+    ok = {"type": "ok", "response": {"type": "execute", "result": {
+        "cols": [{"name": "a"}], "rows": [[{"type": "integer", "value": "7"}]]}}}
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"results": [ok, ok, ok, {"type": "ok", "response": {"type": "close"}}]}
+    post = MagicMock(return_value=resp)
+    monkeypatch.setattr(turso_client._SESSION, "post", post)
+    conn = turso_client.TursoConnection("libsql://x.turso.io", "tok")
+    cur = conn.execute_many([("SELECT 1", ()), ("SELECT ?", ("s",)), ("SELECT ?", (None,))])
+    assert post.call_count == 1 and len(cur) == 3 and cur[0].fetchone()["a"] == 7
+    reqs = post.call_args.kwargs["json"]["requests"]
+    assert [r["type"] for r in reqs] == ["execute"] * 3 + ["close"]
+    assert reqs[1]["stmt"]["args"] == [{"type": "text", "value": "s"}]

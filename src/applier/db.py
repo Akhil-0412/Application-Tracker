@@ -27,13 +27,22 @@ SCHEMA = [
 _READY: set = set()  # backends whose tables were already created this process (each CREATE is an HTTP call on Turso)
 
 
+_CLIENTS = {}  # keyed by factory so a patched DBClient gets its own instance; DBClient() runs a CREATE TABLE on construction (an HTTP call on Turso): build it once
+
+
+def run_batch(conn, stmts):
+    """Run [(sql, params), ...]; one round-trip on Turso, sequential on SQLite. Returns cursors."""
+    if hasattr(conn, "execute_many"):
+        return conn.execute_many(stmts)
+    return [conn.execute(q, p) for q, p in stmts]
+
+
 def connect():
     """Return a DB connection with all applier tables created."""
-    client = DBClient()
+    client = _CLIENTS.get(DBClient) or _CLIENTS.setdefault(DBClient, DBClient())
     conn = client.get_connection()
     key = getattr(conn, "url", None) or str(client.db_path)
     if key not in _READY:
-        for stmt in SCHEMA:
-            conn.execute(stmt)
+        run_batch(conn, [(stmt, ()) for stmt in SCHEMA])
         _READY.add(key)
     return conn
