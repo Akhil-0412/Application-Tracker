@@ -71,6 +71,16 @@ def extract(urls: list[str]) -> tuple[dict[str, str], int]:
     return out, credits
 
 
+_CLOSED = re.compile(r"job is ooo|it'?s not here|^\W*expired\b|\bexpired\s*\n|applications? (?:are |is )?closed|closed to applications|"
+                     r"(?:(?:this|the) (?:job|role|position|vacancy|posting) (?:is )?|^\W*)no longer (?:accepting|available|open|taking)|position (?:has been |is )?filled|vacancy (?:has )?closed|"
+                     r"page (?:not found|cannot be found)|404 not found|job (?:not found|has been removed)|this job is closed", re.I | re.M)
+
+
+def is_closed(text: str) -> bool:
+    """Dead/expired posting markers in an extracted page. shortcut: regex on the first+last 1500 chars, upgrade if false hits show up."""
+    return bool(_CLOSED.search((text or "")[:1500] + "\n" + (text or "")[-1500:]))
+
+
 def resolve_apply_link(text: str) -> str | None:
     """First direct ATS posting URL found in an extracted board page, else None."""
     for u in _URL.findall(text or ""):

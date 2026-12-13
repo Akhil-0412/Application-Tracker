@@ -1,4 +1,5 @@
 {% extends "jobs_base.html" %}
+{% from "jobs_base.html" import score_bar %}
 {%- macro gate_badge(gate) -%}
 <span class="badge gate gate--{{ gate }}"><span class="gate-icon" aria-hidden="true"></span>{{ {'pass': 'Pass', 'review': 'Review', 'reject': 'Reject'}.get(gate, gate) }}</span>
 {%- endmacro -%}
@@ -6,7 +7,7 @@
 <section class="view-section" aria-labelledby="hJobs">
     <header class="view-header">
         <h1 id="hJobs">Jobs</h1>
-        <p class="view-sub">{{ listings|length }} shown, newest first{% if hidden and not show_rejected %}; {{ hidden }} rejected hidden{% endif %}</p>
+        <p class="view-sub">{{ listings|length }} shown, best match first{% if hidden and not show_rejected %}; {{ hidden }} rejected hidden{% endif %}</p>
     </header>
     <div class="filter-chips">
         {% if show_rejected %}
@@ -32,7 +33,7 @@
             </div>
             <div class="job-side">
                 {{ gate_badge(l.gate) }}
-                <p class="job-score">{% if l.best %}<strong>{{ l.best.score }}</strong> <span class="muted">{{ l.best.chance }} chance</span>{% else %}<span class="muted" aria-label="Not scored yet">--</span>{% endif %}</p>
+                <p class="job-score">{{ score_bar(l.best.score if l.best else none) }}{% if l.best %} <span class="muted">{{ l.best.resume_id }}, {{ l.best.chance }} chance</span>{% endif %}</p>
                 {% if l.url_ok %}<a class="btn btn--quiet" href="{{ l.apply_url }}" target="_blank" rel="noopener noreferrer">Apply link<span class="visually-hidden"> for {{ l.title }} (opens in new tab)</span></a>{% endif %}
             </div>
         </li>

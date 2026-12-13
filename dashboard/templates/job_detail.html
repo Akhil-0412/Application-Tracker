@@ -1,4 +1,5 @@
 {% extends "jobs_base.html" %}
+{% from "jobs_base.html" import score_bar %}
 {% block title %}{{ listing.title if listing else 'Job not found' }}{% endblock %}
 {% block content %}
 {% if not listing %}
@@ -41,6 +42,7 @@
         {% for m in matches %}
         <article class="match">
             <h3>{{ m.resume_id }}: <span class="match-score">{{ m.score }}</span>/100, {{ m.chance }} chance{% if m.judges_disagree %} <span class="badge badge--assessment">Judges disagree</span>{% endif %}</h3>
+            <p>{{ score_bar(m.score) }}</p>
             {% if m.chance_reasons %}<ul class="plain">{% for r in m.chance_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
             {% if m.evidence %}
             <h4>Must-haves</h4>

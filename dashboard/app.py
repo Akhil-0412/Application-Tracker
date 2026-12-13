@@ -265,7 +265,7 @@ def _ago(iso):
         if t.tzinfo is None:
             t = t.replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
-        return "date unknown"
+        return "unknown"
     secs = int((datetime.now(timezone.utc) - t).total_seconds())
     if secs < 90:
         return "just now"
@@ -301,17 +301,17 @@ def jobs():
     if not hit or time.monotonic() - hit[0] > CACHE_TTL:
         hit = _CACHE["jobs"] = (time.monotonic(), _batch([
             ("SELECT * FROM listings ORDER BY COALESCE(posted_at, found_at) DESC", ()),
-            ("SELECT listing_id, data FROM match_results", ())]))
+            ("SELECT listing_id, resume_id, score, data FROM match_results", ())]))
     listing_rows, match_rows = hit[1]
     listings = [_listing(dict(r)) for r in listing_rows]  # copy: _listing mutates
     best = {}
     for r in match_rows:
-        m = _json(r["data"], {})
-        if m and m.get("score", -1) > best.get(r["listing_id"], {}).get("score", -1):
-            best[r["listing_id"]] = m
+        if r["score"] is not None and r["score"] > best.get(r["listing_id"], {}).get("score", -1):
+            best[r["listing_id"]] = {**_json(r["data"], {}), "score": r["score"], "resume_id": r["resume_id"]}
     hidden = sum(1 for l in listings if l["gate"] == "reject")
     for l in listings:
         l["best"] = best.get(l["id"])
+    listings.sort(key=lambda l: -l["best"]["score"] if l["best"] else 1)  # stable: newest posted first within ties; unscored last
     if not show_rejected:
         listings = [l for l in listings if l["gate"] != "reject"]
     return render_template("jobs.html", listings=listings, show_rejected=show_rejected, hidden=hidden)
