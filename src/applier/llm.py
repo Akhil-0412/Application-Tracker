@@ -1,4 +1,4 @@
-"""One LLM entry point with provider fallback: Gemini -> TokenRouter -> Groq (all OpenAI-compatible)."""
+"""One LLM entry point with provider fallback: Gemini -> TokenRouter -> GitHub Models -> OpenRouter -> Groq (all OpenAI-compatible)."""
 
 import json
 import os
@@ -13,6 +13,10 @@ PROVIDERS = [
      "gemini-3.8-flash", "gemini-3.5-flash-lite"),
     ("tokenrouter", "https://api.tokenrouter.com/v1", "TOKEN_ROUTER_API_KEY",
      "deepseek/deepseek-v4.1-flash-1017-free", "deepseek/deepseek-v4.1-flash-1017-free"),
+    # free with any GitHub account (Actions: GITHUB_TOKEN + permissions models: read); free tier caps output at 4k tokens
+    ("github", "https://models.github.ai/inference", "GITHUB_TOKEN", "openai/gpt-4.1-mini", "openai/gpt-4.1-nano"),
+    ("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY",
+     "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"),
     ("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY",
      "openai/gpt-oss-120b", "openai/gpt-oss-20b"),
 ]
@@ -59,7 +63,7 @@ def _chat_once(messages, tier, json_mode, exclude):
             # Reasoning models spend tokens thinking; leave room so content isn't empty.
             resp = client.chat.completions.create(
                 model=smart if tier == "smart" else fast, messages=messages,
-                max_tokens=4096, **kwargs)
+                max_tokens=4000, **kwargs)
             text = (resp.choices[0].message.content or "").strip()
             if text:
                 return text, name
