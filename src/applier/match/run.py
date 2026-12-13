@@ -1,4 +1,4 @@
-"""python -m src.applier.match.run : score every passing listing that has no match results yet."""
+"""python -m src.applier.match.run : score every pass/review listing that has no match results yet."""
 
 from dotenv import load_dotenv
 
@@ -13,7 +13,7 @@ def main() -> None:
         print("no resumes stored: parse them locally first (parse_resumes)")
         return
     todo = [r[0] for r in conn.execute(
-        "SELECT id FROM listings WHERE gate = 'pass' AND id NOT IN (SELECT DISTINCT listing_id FROM match_results)").fetchall()]
+        "SELECT id FROM listings WHERE gate IN ('pass','review') AND id NOT IN (SELECT DISTINCT listing_id FROM match_results)").fetchall()]
     print(f"scoring {len(todo)} listings")
     for lid in todo:
         try:

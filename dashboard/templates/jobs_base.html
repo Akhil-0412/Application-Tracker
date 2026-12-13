@@ -1,3 +1,8 @@
+{%- macro score_bar(score) -%}
+{%- set band = 'good' if score is not none and score >= 80 else 'ok' if score is not none and score >= 60 else 'low' -%}
+<span class="score-bar{% if score is not none %} score-bar--{{ band }}{% endif %}" role="img" aria-label="{{ 'Match ' ~ score ~ '%' if score is not none else 'not scored' }}"><span style="width: {{ score or 0 }}%"></span></span>
+<span class="muted">{{ score ~ '%' if score is not none else 'not scored' }}</span>
+{%- endmacro -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -9,6 +14,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .score-bar { display: inline-block; width: 120px; height: 8px; background: var(--rule); border-radius: 4px; overflow: hidden; vertical-align: middle; }
+        .score-bar > span { display: block; height: 100%; }
+        .score-bar--good > span { background: var(--offer); }
+        .score-bar--ok > span { background: var(--assessment); }
+        .score-bar--low > span { background: var(--rejected); }
+    </style>
 </head>
 <body data-view="jobs">
     <a class="skip-link" href="#main">Skip to content</a>
