@@ -16,7 +16,7 @@ PROVIDERS = [
     # free with any GitHub account (Actions: GITHUB_TOKEN + permissions models: read); free tier caps output at 4k tokens
     ("github", "https://models.github.ai/inference", "GITHUB_TOKEN", "openai/gpt-4.1-mini", "openai/gpt-4.1-nano"),
     ("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY",
-     "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-lightning:free"),
+     "nvidia/nemotron-3-ultra-550b-a55b:free", "meta/muse-ember-1.1:free"),
     ("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY",
      "openai/gpt-oss-120b", "openai/gpt-oss-20b"),
 ]
