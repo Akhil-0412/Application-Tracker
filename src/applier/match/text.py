@@ -42,7 +42,7 @@ def scrub(raw: str) -> str:
         if i == 0:
             continue  # first line is the name
         had = bool(URL.search(line) or EMAIL.search(line) or PHONE.search(line))
-        line = PHONE.sub("", EMAIL.sub("", URL.sub("", line)))
+        line = PHONE.sub("", URL.sub("", EMAIL.sub("", line)))  # email first, or URL eats its domain and leaves the username
         if i < 8 and (POSTCODE.search(line) or STREET.search(line)):
             continue
         if had and len(re.sub(r"[\W_]", "", line)) < 25:

@@ -392,3 +392,8 @@ def test_none_score_does_not_overwrite_existing_row(env, monkeypatch):
         chance="low", chance_reasons=["judging failed"]))
     score_listing(p["id"])
     assert env.execute("SELECT resume_id, score FROM match_results ORDER BY resume_id").fetchall() == before
+
+
+def test_scrub_removes_whole_email_on_a_mixed_line():
+    out = scrub("Jo Smith\n| jo.smith42@gmail.com | London, United Kingdom\nBuilt RAG pipelines in Python")
+    assert "jo.smith42" not in out and "@" not in out and "RAG" in out
