@@ -76,3 +76,36 @@ def test_is_posting_drops_search_and_category_pages():
     ]
     assert not any(boards.is_posting(u, t) for u, t in lists)
     assert all(boards.is_posting(u, t) for u, t in posts)
+
+
+def test_deadline_list_pages_are_not_postings():
+    u = "https://www.brightnetwork.co.uk/application-deadlines/jobs/graduate-schemes/financial-services"
+    assert not boards.is_posting(u, "Graduate Schemes Deadlines 2027")
+
+
+def test_posted_at_from_page_text():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 14, 22, 0, tzinfo=timezone.utc)
+    li = "#### [Card Factory](https://x) Wakefield, England 2 days ago 190 applicants"
+    assert boards.posted_at(li, now) == "2026-12-12T22:00:00+00:00"
+    assert boards.posted_at("London Area 5 hours ago 73 applicants", now) == "2026-12-14T17:00:00+00:00"
+    acuk = "| Placed On: | 10th December 2026 |\n|---|---|\n| Closes: | 17th January 2027 |"
+    assert boards.posted_at(acuk, now) == "2026-12-10T00:00:00+00:00"
+    assert boards.posted_at("**Applications are open until 16 December 2026.**", now) is None  # a deadline, not a post date
+    assert boards.posted_at("x" * 4100 + " 3 days ago", now) is None  # related jobs further down are ignored
+
+
+def test_board_listing_takes_employer_from_about_the_organisation():
+    page = ("# Graduate - Structured Quant (m/f/d)\n\n## About us\n\nSEFE Securing Energy for Europe GmbH (SEFE)\n\n"
+            "[About the organisation](https://targetjobs.co.uk/organisations/sefe)\n")
+    l = boards.board_listing("https://targetjobs.co.uk/jobs/graduate-structured-quant-mfd-259857", "Graduate - Structured Quant (m/f/d)", page)
+    assert (l.title, l.company) == ("Graduate - Structured Quant (m/f/d)", "SEFE Securing Energy for Europe GmbH (SEFE)")
+    assert l.posted_at is None
+
+
+def test_advanced_extract_costs_double(tmp_path, monkeypatch):
+    monkeypatch.setattr(discover, "USAGE_FILE", tmp_path / "u.json")
+    sent = []
+    monkeypatch.setattr(discover, "post", lambda p, pl: sent.append(pl["extract_depth"]) or {"results": [{"url": u, "raw_content": "x"} for u in pl["urls"][:6]]})
+    out, credits = boards.extract([f"https://uk.linkedin.com/jobs/view/{i}" for i in range(15)], depth="advanced")
+    assert sent == ["advanced"] and len(out) == 6 and credits == 4 == discover.used_today()  # 6 ok -> 2 blocks of 5 -> 4

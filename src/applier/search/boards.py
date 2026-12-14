@@ -4,7 +4,7 @@ search (basic, include_domains batches) -> extract board pages (<=20 URLs/call) 
 in the page; an ATS link goes through ats.enrich, anything else is kept as ats="other" for manual apply (gate review)."""
 
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from ..models import Listing
 from . import discover as d
@@ -18,8 +18,8 @@ BOARD_BATCHES = [
 ]
 _URL = re.compile(r"https?://[^\s)\]>\"'<]+")
 # Board search/category pages ("AI Engineer Jobs in Manchester") list many jobs; only single postings are worth extracting.
-_LIST_URL = re.compile(r"/q-|-jobs(?:[-/?.]|$)|/jobs/?(?:\?|$)|SRCH_|/jobs/[^/]+/in-", re.I)
-_LIST_TITLE = re.compile(r"\bjobs\b|open roles|vacancies|with salaries|updated daily", re.I)
+_LIST_URL = re.compile(r"/q-|-jobs(?:[-/?.]|$)|/jobs/?(?:\?|$)|SRCH_|/jobs/[^/]+/in-|/application-deadlines/", re.I)
+_LIST_TITLE = re.compile(r"\bjobs\b|open roles|vacancies|with salaries|updated daily|\bdeadlines\b", re.I)
 
 
 def is_posting(url: str, title: str) -> bool:
@@ -51,20 +51,20 @@ def search_boards() -> tuple[dict[str, dict], int]:
     return found, credits
 
 
-def extract(urls: list[str]) -> tuple[dict[str, str], int]:
-    """Tavily /extract in batches of <=20; basic = 1 credit per 5 successful URLs. Returns ({url: text}, credits)."""
-    out, credits = {}, 0
+def extract(urls: list[str], depth: str = "basic") -> tuple[dict[str, str], int]:
+    """Tavily /extract in batches of <=20; per 5 successful URLs basic = 1 credit, advanced = 2. Returns ({url: text}, credits)."""
+    out, credits, per5 = {}, 0, 2 if depth == "advanced" else 1
     for i in range(0, len(urls), 20):
         chunk = urls[i:i + 20]
-        if d.remaining() < -(-len(chunk) // 5):  # worst-case cost must fit
+        if d.remaining() < -(-len(chunk) // 5) * per5:  # worst-case cost must fit
             break
         try:
-            res = d.post("extract", {"urls": chunk, "extract_depth": "basic", "format": "markdown"})
+            res = d.post("extract", {"urls": chunk, "extract_depth": depth, "format": "markdown"})
         except Exception as e:
             print(f"tavily extract error: {type(e).__name__}")
             continue
         ok = res.get("results", [])
-        c = -(-len(ok) // 5)
+        c = -(-len(ok) // 5) * per5
         d.record(c)
         credits += c
         out.update({r["url"]: r.get("raw_content") or "" for r in ok if r.get("url")})
@@ -98,11 +98,36 @@ def _company(title: str, host: str) -> str:
     return parts[1] if len(parts) > 1 else host
 
 
+# TargetJobs-style pages name the employer just above an "About the organisation" link; their titles hold no company.
+_ORG = re.compile(r"^([^\n#\[|]{2,120})\n+\[About the organisation\]\(", re.M)
+_REL = re.compile(r"\b(\d+)\s+(minute|hour|day|week|month)s?\s+ago\b", re.I)  # LinkedIn top card: "5 hours ago"
+_ON = re.compile(r"\b(?:placed on|posted on|date posted|posted)\W{0,8}(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\s+(\d{4})", re.I)
+_UNIT = {"minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}
+
+
+def posted_at(text: str, now: datetime | None = None) -> str | None:
+    """Posting time from page text ("5 hours ago", "Placed On: 10th December 2026"), else None. Only the top of the page,
+    so related-job lists further down are not read."""
+    head, now = (text or "")[:4000], now or datetime.now(timezone.utc)
+    if m := _REL.search(head):
+        return (now - timedelta(seconds=int(m.group(1)) * _UNIT[m.group(2).lower()])).isoformat(timespec="seconds")
+    if m := _ON.search(head):
+        for fmt in ("%d %B %Y", "%d %b %Y"):
+            try:
+                return datetime.strptime(" ".join(m.groups()), fmt).replace(tzinfo=timezone.utc).isoformat(timespec="seconds")
+            except ValueError:
+                pass
+    return None
+
+
 def board_listing(url: str, title: str, text: str) -> Listing:
     host = re.sub(r"^www\.", "", url.split("/")[2]) if "//" in url else url
     role = re.split(r"\s+[-|–@]\s+|\s+at\s+", re.sub(r"^job application for\s+", "", title, flags=re.I))[0].strip() or title
-    return Listing(id=make_id(url), title=role, company=_company(title, host), apply_url=url, source=host, ats="other",
-                   description=text[:8000])
+    company = _company(title, host)
+    if m := _ORG.search(text or ""):
+        role, company = title.strip(), m.group(1).strip()
+    return Listing(id=make_id(url), title=role, company=company, apply_url=url, source=host, ats="other",
+                   posted_at=posted_at(text), description=text[:8000])
 
 
 def _key(l: Listing) -> str:
