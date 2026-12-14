@@ -23,8 +23,9 @@ TITLES = ["Graduate Machine Learning Engineer", "Junior Data Scientist", "AI Eng
 LOCS = ["United Kingdom", "London", "UK"]
 # Tavily has no -term/quoted-phrase operators (semantic search); the negatives are only a soft hint, the title prefilter is the real guard.
 NEG = "-senior -staff -principal -manager"
-# Daily 30 credits; per run: ATS searches (basic) 6 + board searches (basic) 6 + extract <=20 URLs (<=4) = <=16.
-DAILY_CREDITS, ATS_SEARCHES, BOARD_SEARCHES, EXTRACT_URLS = 30, 6, 6, 20
+# Per run (30 cap): ATS searches 3 + board searches 6 + LinkedIn 4 + board extract <=4 + LinkedIn advanced extract <=6 = <=23.
+# ATS is 3, not 6: on 14 Dec, 6 ATS searches gave 57 URLs, 51 dropped by title, 1 fresh job.
+DAILY_CREDITS, ATS_SEARCHES, BOARD_SEARCHES, EXTRACT_URLS = 30, 3, 6, 20
 MAX_PER_RUN = max(ATS_SEARCHES, BOARD_SEARCHES)
 USAGE_FILE = Path(__file__).resolve().parents[3] / ".cache" / "tavily_usage.json"
 

@@ -25,7 +25,10 @@ def main() -> None:
     new_board = [u for u in found if store.make_id(u) not in known][:EXTRACT_URLS]
     for u, v in li.items():  # same flow as a board page; "Role - Company" lets board_listing split the company
         found[u] = {"title": f"{v['title']} - {v['company']}" if v["company"] else v["title"], "content": ""}
-    pages, c_ext = boards.extract((new_board + list(li))[:EXTRACT_URLS + linkedin.MAX_POSTINGS])
+    li_pages, c_ext = boards.extract(list(li), depth="advanced")  # LinkedIn posting pages mostly fail on basic
+    pages, c_board_ext = boards.extract(new_board)
+    pages.update(li_pages)
+    c_ext += c_board_ext
     closed = [u for u, t in pages.items() if boards.is_closed(t)]
     pages = {u: t for u, t in pages.items() if u not in closed}  # dead/expired postings are never stored
     board_ls, resolved = [], 0
@@ -36,8 +39,8 @@ def main() -> None:
             todo.append(link)
             resolved += 1
         bl = boards.board_listing(u, found.get(u, {}).get("title", ""), text)
-        if u in li:
-            bl.posted_at = now  # r86400 search = past 24h
+        if u in li and not bl.posted_at:
+            bl.posted_at = now  # no "N hours ago" on the page; r86400 search = past 24h
         board_ls.append(bl)
 
     todo = list(dict.fromkeys(todo))

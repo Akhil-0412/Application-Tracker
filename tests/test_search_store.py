@@ -75,11 +75,12 @@ def test_discover_budget_and_errors(tmp_path, monkeypatch):
 
     monkeypatch.setattr(discover.requests, "post", lambda *a, **k: posts.append(k) or R(len(posts) == 2))
     urls, credits = discover.discover()
-    assert credits == 6 and urls == {"https://jobs.lever.co/a/1": "T"}
+    n = discover.ATS_SEARCHES
+    assert credits == n and urls == {"https://jobs.lever.co/a/1": "T"}
     assert posts[0]["json"]["time_range"] == "week" and posts[0]["headers"]["Authorization"] == "Bearer k"
-    assert "country" not in posts[0]["json"] and discover.used_today() == 6
-    discover.record(20)  # 26 of 30 used: only 4 credits left, the run stops at the budget
-    assert discover.discover()[1] == 4 and discover.used_today() == 30
+    assert "country" not in posts[0]["json"] and discover.used_today() == n
+    discover.record(discover.DAILY_CREDITS - 2 * n + 1)  # n - 1 credits left: the run stops at the budget
+    assert discover.discover()[1] == n - 1 and discover.used_today() == 30
     assert discover.discover()[1] == 0 and discover.remaining() == 0
 
 
