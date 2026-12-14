@@ -262,14 +262,21 @@ def _json(text, default):
         return default
 
 
-def _ago(iso):
+def _since(iso):
+    """Seconds since an ISO time (naive = UTC), or None if unparseable."""
     try:
         t = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
         if t.tzinfo is None:
             t = t.replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
+        return None
+    return int((datetime.now(timezone.utc) - t).total_seconds())
+
+
+def _ago(iso):
+    secs = _since(iso)
+    if secs is None:
         return "unknown"
-    secs = int((datetime.now(timezone.utc) - t).total_seconds())
     if secs < 90:
         return "just now"
     for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
@@ -312,6 +319,17 @@ def _listing(row):
     return row
 
 
+# Posted-age groups, computed per request so listings move to older groups by themselves.
+AGE_GROUPS = ((1, "Under 1 hour"), (4, "1–4 hours"), (8, "4–8 hours"), (12, "8–12 hours"), (24, "12–24 hours"))
+
+
+def _age_group(iso):
+    secs = _since(iso)
+    if secs is None:
+        return "Date unknown"
+    return next((label for hours, label in AGE_GROUPS if secs < hours * 3600), "Over 1 day")
+
+
 JOB_TABS = (("strong", "80%+"), ("below", "Below 80%"), ("unscored", "Not scored"), ("rejected", "Rejected"))
 STRONG = 80
 
@@ -348,7 +366,11 @@ def jobs():
     for l in in_tab:
         sites.setdefault(l["site"], [l["site_host"], 0])[1] += 1
     shown = [l for l in in_tab if not site or l["site"] == site]
-    return render_template("jobs.html", listings=shown, tabs=JOB_TABS, tab=tab, counts=counts,
+    groups = {label: [] for label in [g for _, g in AGE_GROUPS] + ["Over 1 day", "Date unknown"]}
+    for l in shown:  # keeps the score order inside each group
+        groups[_age_group(l.get("posted_at"))].append(l)
+    return render_template("jobs.html", listings=shown, groups=[(g, ls) for g, ls in groups.items() if ls],
+                           tabs=JOB_TABS, tab=tab, counts=counts,
                            sites=sorted(sites.items(), key=lambda kv: -kv[1][1]), site=site)
 
 

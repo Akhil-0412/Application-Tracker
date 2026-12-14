@@ -58,7 +58,7 @@ def test_tabs_default_to_strong_and_hide_reject(client):
 def test_score_tabs_sort_and_site_filter(client):
     for id_, title, posted, url in (("L3", "Unscored Role", NOW.isoformat(), "https://x.test/L3"),
                                     ("L4", "Low Role", (NOW - timedelta(days=2)).isoformat(), "https://uk.linkedin.com/jobs/view/low-4"),
-                                    ("L5", "Mid Role", None, "https://targetjobs.co.uk/jobs/mid-5")):
+                                    ("L5", "Mid Role", (NOW - timedelta(days=3)).isoformat(), "https://targetjobs.co.uk/jobs/mid-5")):
         dash._write("INSERT INTO listings (id,title,company,location,apply_url,source,ats,posted_at,description,gate,gate_reasons)"
                     " VALUES (?,?,?,?,?,?,?,?,?,?,?)", (id_, title, "Co", "London", url, "s", "other", posted, "d", "review", "[]"))
     dash._write("INSERT INTO match_results VALUES (?,?,?,?,?)", ("L4", "r_low", 40, json.dumps({"chance": "low"}), "now"))
@@ -75,6 +75,22 @@ def test_score_tabs_sort_and_site_filter(client):
     assert "Unscored Role" in client.get("/jobs?tab=unscored").get_data(as_text=True)
     d = client.get("/jobs/L1").get_data(as_text=True)
     assert "85%" in d
+
+
+def test_age_groups(client):
+    for id_, hours in (("A0", 0.5), ("A4", 2), ("A8", 6), ("A12", 10), ("A24", 20), ("ANone", None)):
+        posted = (NOW - timedelta(hours=hours)).isoformat() if hours is not None else None
+        dash._write("INSERT INTO listings (id,title,company,location,apply_url,source,posted_at,description,gate,gate_reasons)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?)", (id_, f"Role {id_}", "Co", "London", f"https://x.test/{id_}", "s", posted, "d", "review", "[]"))
+    dash.invalidate_cache()
+    html = client.get("/jobs?tab=unscored").get_data(as_text=True)
+    order = ["Under 1 hour", "Role A0", "1–4 hours", "Role A4", "4–8 hours", "Role A8",
+             "8–12 hours", "Role A12", "12–24 hours", "Role A24", "Date unknown", "Role ANone"]
+    idx = [html.index(x) for x in order]
+    assert idx == sorted(idx)
+    assert "Over 1 day" not in html  # empty groups are hidden
+    assert dash._age_group((NOW - timedelta(days=2)).isoformat()) == "Over 1 day"
+    assert dash._age_group((NOW - timedelta(minutes=59)).isoformat()) == "Under 1 hour"
 
 
 def test_empty_state(client, monkeypatch):
