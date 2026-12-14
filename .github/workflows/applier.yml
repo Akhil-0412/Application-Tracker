@@ -2,7 +2,7 @@ name: Daily job search + scoring
 
 on:
   schedule:
-    - cron: '0 6 * * *'  # 06:00 UTC = 6am UK winter / 7am summer
+    - cron: '17 6 * * *'  # 06:17 UTC; off the top of the hour, where GitHub drops runs
   workflow_dispatch:
 
 permissions:
