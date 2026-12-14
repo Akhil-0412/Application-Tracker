@@ -4,7 +4,7 @@
 <section class="view-section" aria-labelledby="hJobs">
     <header class="view-header">
         <h1 id="hJobs">Jobs</h1>
-        <p class="view-sub">{{ listings|length }} shown, best match first</p>
+        <p class="view-sub">{{ listings|length }} shown, grouped by when posted, best match first</p>
     </header>
     <nav class="segmented seg" aria-label="Score">
         {% for key, label in tabs %}
@@ -25,8 +25,10 @@
         <p class="empty-body">{% if not counts.values()|sum %}Run <code>python -m src.applier.search.run</code> to find fresh roles, then reload this page.{% elif tab == 'strong' %}Nothing scores 80% or more yet; {{ counts['below'] }} below 80% and {{ counts['unscored'] }} not scored.{% else %}Try another tab or site.{% endif %}</p>
     </div>
     {% else %}
+    {% for group, rows in groups %}
+    <h2 class="group-title age-group">{{ group }} <span class="chip-count">{{ rows|length }}</span></h2>
     <ul class="job-rows glass">
-        {% for l in listings %}
+        {% for l in rows %}
         <li style="--i: {{ loop.index0 }}">
             <a class="job-row" href="{{ url_for('job_detail', listing_id=l.id) }}">
                 <span class="jr-company">{{ l.company }}</span>
@@ -38,6 +40,7 @@
         </li>
         {% endfor %}
     </ul>
+    {% endfor %}
     {% endif %}
 </section>
 {% endblock %}

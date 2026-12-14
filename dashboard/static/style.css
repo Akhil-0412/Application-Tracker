@@ -188,6 +188,7 @@ html.lenis, html.lenis body { height: auto; }
 .view-sub { margin-top: 6px; color: var(--ink-3); font-size: 15px; min-height: 1.45em; font-variant-numeric: tabular-nums; }
 .section-title, .group-title { font-size: 22px; font-weight: 700; padding: 0 4px 10px; }
 .group-title { font-size: 20px; }
+.job-rows + .age-group { margin-top: 24px; }
 .resume-group + .resume-group { margin-top: 4px; }
 
 /* ---------- Navigation ---------- */
