@@ -105,6 +105,8 @@ def test_board_listing_takes_employer_from_locations_block():
     assert (sefe.title, sefe.company) == ("Graduate - Structured Quant (m/f/d)", "SEFE")
     none = boards.board_listing("https://targetjobs.co.uk/jobs/g-2", "Graduate AI Analyst", "## Locations\n\n## Transformation that works\n")
     assert none.company == "targetjobs.co.uk"  # no employer line: falls back to the board
+    bold = boards.board_listing("https://targetjobs.co.uk/jobs/g-3", "Data Analyst", "## Locations\n\n**Location:** Peterborough or London\n")
+    assert bold.company == "targetjobs.co.uk"
 
 
 def test_advanced_extract_costs_double(tmp_path, monkeypatch):
