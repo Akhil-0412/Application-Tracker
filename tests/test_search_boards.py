@@ -95,12 +95,16 @@ def test_posted_at_from_page_text():
     assert boards.posted_at("x" * 4100 + " 3 days ago", now) is None  # related jobs further down are ignored
 
 
-def test_board_listing_takes_employer_from_about_the_organisation():
-    page = ("# Graduate - Structured Quant (m/f/d)\n\n## About us\n\nSEFE Securing Energy for Europe GmbH (SEFE)\n\n"
-            "[About the organisation](https://targetjobs.co.uk/organisations/sefe)\n")
-    l = boards.board_listing("https://targetjobs.co.uk/jobs/graduate-structured-quant-mfd-259857", "Graduate - Structured Quant (m/f/d)", page)
-    assert (l.title, l.company) == ("Graduate - Structured Quant (m/f/d)", "SEFE Securing Energy for Europe GmbH (SEFE)")
-    assert l.posted_at is None
+def test_board_listing_takes_employer_from_locations_block():
+    page = ("# Cyber Security Engineer Graduate\n\n## Sectors\n\n[Technology](https://targetjobs.co.uk/graduate-jobs/it)\n\n"
+            "## Locations\n\nSiemens Mobility\n\nEngineering\n\n## About us\n\nTogether with our customers and partners, we "
+            "transform the everyday.\n\n[About the organisation](https://targetjobs.co.uk/organisations/siemens)\n")
+    l = boards.board_listing("https://targetjobs.co.uk/jobs/cyber-security-engineer-graduate-259757", "Cyber Security Engineer Graduate", page)
+    assert (l.title, l.company) == ("Cyber Security Engineer Graduate", "Siemens Mobility") and l.posted_at is None
+    sefe = boards.board_listing("https://targetjobs.co.uk/jobs/g-1", "Graduate - Structured Quant (m/f/d)", "## Locations\n\nSEFE\n\nRetail\n")
+    assert (sefe.title, sefe.company) == ("Graduate - Structured Quant (m/f/d)", "SEFE")
+    none = boards.board_listing("https://targetjobs.co.uk/jobs/g-2", "Graduate AI Analyst", "## Locations\n\n## Transformation that works\n")
+    assert none.company == "targetjobs.co.uk"  # no employer line: falls back to the board
 
 
 def test_advanced_extract_costs_double(tmp_path, monkeypatch):
