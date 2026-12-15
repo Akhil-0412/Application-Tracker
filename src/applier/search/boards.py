@@ -99,7 +99,7 @@ def _company(title: str, host: str) -> str:
 
 
 # TargetJobs pages name the employer on the line after "## Locations" (their titles hold no company).
-_ORG = re.compile(r"^## Locations\n+([^\n#\[|]{2,120})\n", re.M)
+_ORG = re.compile(r"^## Locations\n+([^\n#\[|*:]{2,120})\n", re.M)  # no "**Location:** ..." lines
 _REL = re.compile(r"\b(\d+)\s+(minute|hour|day|week|month)s?\s+ago\b", re.I)  # LinkedIn top card: "5 hours ago"
 _ON = re.compile(r"\b(?:placed on|posted on|date posted|posted)\W{0,8}(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\s+(\d{4})", re.I)
 _UNIT = {"minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}
