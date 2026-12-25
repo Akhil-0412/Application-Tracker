@@ -1,4 +1,4 @@
-{#- Shared page chrome: skip link, ambient background, navigation (sidebar on desktop, floating tab bar on phones).
+{#- Shared page chrome: skip link and navigation (sign-style sidebar on desktop, bottom bar on phones).
     Set `nav_active` ('index' | 'jobs' | 'resumes') before including. On 'index' the first three items switch views in place. -#}
 {%- macro ico(name) -%}
 <svg class="rail-icon" aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -10,10 +10,9 @@
 </svg>
 {%- endmacro -%}
 <a class="skip-link" href="#main">Skip to content</a>
-<div class="ambient" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-<nav class="left-rail glass" aria-label="Main">
+<nav class="left-rail" aria-label="Main">
     <div class="brand">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 30 30" width="30" height="30" fill="none"><path d="M4 23h7L21 7h5" stroke="#FFC93C" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="23" r="3.5" fill="#101A33" stroke="#fff" stroke-width="2.5"/><circle cx="24" cy="7" r="3.5" fill="#101A33" stroke="#fff" stroke-width="2.5"/></svg>
         <span class="brand-name">Application tracker</span>
     </div>
     <ul class="rail-nav">

@@ -19,12 +19,12 @@
 <button type="button" class="chip" data-status="{{ value }}" aria-pressed="false">{{ label }} <span class="chip-count" data-slot="count"></span></button>
 {%- endmacro -%}
 
-{%- macro pigeonhole(status, stage) -%}
+{%- macro pigeonhole(status) -%}
 <li class="hole hole--{{ status|lower }}">
     <button type="button" class="hole-btn" data-goto-status="{{ status }}">
-        <span class="hole-head">{{ stage_track(stage) }}<span>{{ status }}</span></span>
+        <span class="hole-ring" aria-hidden="true"></span>
+        <span class="hole-head">{{ status }}</span>
         <span class="hole-count" data-count="{{ status }}">—</span>
-        <span class="hole-ticks" data-ticks="{{ status }}" aria-hidden="true"></span>
     </button>
 </li>
 {%- endmacro -%}
@@ -32,12 +32,9 @@
 {%- macro app_row() -%}
 <tr class="row" data-id="">
     <td class="cell cell--company">
-        <button type="button" class="row-open">
-            <span class="monogram" data-slot="initial" aria-hidden="true"></span>
-            <span class="truncate" data-slot="company"></span>
-        </button>
+        <button type="button" class="row-open" data-slot="company"></button>
     </td>
-    <td class="cell cell--role"><span class="truncate" data-slot="role"></span></td>
+    <td class="cell cell--role" data-slot="role"></td>
     <td class="cell cell--status" data-slot="status"></td>
     <td class="cell cell--date" data-label="Applied"><time data-slot="applied"></time></td>
     <td class="cell cell--updated" data-label="Updated"><time data-slot="updated"></time></td>
@@ -47,8 +44,8 @@
 {%- macro activity_item() -%}
 <li><button type="button" class="activity" data-open-id="">
     <span class="activity-main">
-        <span class="activity-company truncate" data-slot="company"></span>
-        <span class="activity-role truncate" data-slot="role"></span>
+        <span class="activity-company" data-slot="company"></span>
+        <span class="activity-role" data-slot="role"></span>
     </span>
     <span data-slot="status"></span>
     <time class="activity-when" data-slot="when"></time>
@@ -93,8 +90,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F3F4F1" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0C1222" media="(prefers-color-scheme: dark)">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -103,7 +100,11 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
     <title>Application Tracker</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800;900&family=Overpass+Mono:wght@500;600;700&display=swap">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='index.css') }}">
     <link rel="expect" href="#main" blocking="render">
     <script src="{{ url_for('static', filename='lenis.min.js') }}"></script>
     <script src="{{ url_for('static', filename='motion.js') }}"></script>
@@ -124,8 +125,8 @@
 
                 <section aria-labelledby="hRack">
                     <h2 id="hRack" class="visually-hidden">Applications by stage</h2>
-                    <ul class="rack" id="pipelineLegend">
-                        {% for s in STATUSES %}{{ pigeonhole(s, STAGE[s]) }}{% endfor %}
+                    <ul class="rack draw" id="pipelineLegend">
+                        {% for s in STATUSES %}{{ pigeonhole(s) }}{% endfor %}
                     </ul>
                     <div id="rackMessage"></div>
                 </section>
@@ -151,9 +152,16 @@
 
                 <div class="overview-split">
                     <section aria-labelledby="hLatest">
-                        <h2 id="hLatest" class="section-title">Latest post</h2>
+                        <h2 id="hLatest" class="section-title">Latest updates</h2>
                         <ul class="activity-list" id="dashboardLatestList" aria-live="polite">
                             <li class="muted">Loading recent activity…</li>
+                        </ul>
+                    </section>
+                    <div class="overview-side">
+                    <section aria-labelledby="hQuiet">
+                        <h2 id="hQuiet" class="section-title">Gone quiet</h2>
+                        <ul class="activity-list" id="quietList">
+                            <li class="muted">Loading…</li>
                         </ul>
                     </section>
                     <section class="outlook" aria-labelledby="hOutlook">
@@ -163,6 +171,7 @@
                         <p class="outlook-value" id="predResponseDays">—</p>
                         <p class="outlook-note">until the next reply, going by your median so far.</p>
                     </section>
+                    </div>
                 </div>
             </section>
 
@@ -174,10 +183,10 @@
                 </header>
 
                 <div class="search-bar" role="search">
-                    <label for="searchInput" class="search-label">Search company, role or email subject</label>
+                    <label for="searchInput" class="visually-hidden">Search company, role or email subject</label>
                     <div class="search-field">
                         <svg class="search-icon" aria-hidden="true" viewBox="0 0 20 20" width="18" height="18"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                        <input type="search" id="searchInput" name="q" class="search-input" placeholder="e.g. Deloitte, data analyst…" autocomplete="off" spellcheck="false">
+                        <input type="search" id="searchInput" name="q" class="field search-input" placeholder="Search company, role or subject" autocomplete="off" spellcheck="false">
                     </div>
                     <div class="filter-chips" id="filterChips" role="group" aria-label="Filter by status">
                         {{ filter_chip('', 'All') }}
@@ -235,7 +244,7 @@
         </main>
 
         <!-- Details panel -->
-        <aside class="inspector-panel glass" id="inspectorPanel" data-lenis-prevent aria-label="Application details">
+        <aside class="inspector-panel" id="inspectorPanel" data-lenis-prevent aria-label="Application details">
             <div class="inspector-empty" id="inspectorEmpty">
                 <p>Choose an application to read its emails, see its timeline or correct its status.</p>
             </div>
@@ -288,7 +297,7 @@
         </aside>
     </div>
 
-    <dialog id="emailModal" class="modal glass" data-lenis-prevent aria-labelledby="emailModalTitle">
+    <dialog id="emailModal" class="modal" data-lenis-prevent aria-labelledby="emailModalTitle">
         <div class="modal-content">
             <div class="modal-header">
                 <h2 id="emailModalTitle">Email thread</h2>
@@ -469,7 +478,6 @@
 
         function appRow(app) {
             const row = build('tpl-row', {
-                initial: initial(app.company),
                 company: app.company || 'Unknown company',
                 role: app.role || 'Role not detected',
                 status: badge(statusOf(app)),
@@ -497,10 +505,21 @@
             return item;
         }
 
+        const lastTouched = (a) => (parseDate(a.last_updated) || parseDate(a.applied_date) || new Date(0)).getTime();
+        const mutedItem = (text) => Object.assign(document.createElement('li'), { className: 'muted', textContent: text });
+
         // ================= Views: each renders from state only =================
+        const drawerQuery = matchMedia('(max-width: 1199px)');
+        drawerQuery.addEventListener('change', () => renderShell(store.get()));
+        let listKey = null;
+
         function renderShell(s) {
             document.body.dataset.view = s.view;
             document.body.dataset.panel = s.view === 'applications' && s.selectedId != null ? 'open' : 'closed';
+            // While the details drawer covers the page, keep focus and screen readers out of what is behind it.
+            const covered = document.body.dataset.panel === 'open' && drawerQuery.matches;
+            $('main').inert = covered;
+            document.querySelector('.left-rail').inert = covered;
             Object.entries(VIEW_IDS).forEach(([key, id]) => { $(id).hidden = key !== s.view; });
             document.querySelectorAll('.rail-item').forEach(a => {
                 a.dataset.view === VIEW_IDS[s.view] ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
@@ -526,10 +545,6 @@
 
             STATUSES.forEach(st => {
                 document.querySelector(`[data-count="${st}"]`).textContent = s.load === 'ready' ? c[st] : '—';
-                const ticks = document.querySelector(`[data-ticks="${st}"]`);
-                const shown = Math.min(c[st], 60);
-                ticks.replaceChildren(...Array.from({ length: shown }, () => document.createElement('i')));
-                if (c[st] > shown) ticks.append(Object.assign(document.createElement('span'), { textContent: `+${c[st] - shown}` }));
             });
 
             const ready = s.load === 'ready';
@@ -540,12 +555,20 @@
             $('responseTime').textContent = med === null ? '—' : plural(Math.round(med), 'day');
             $('ghostedCount').textContent = ready ? s.apps.filter(isStale).length : '—';
 
-            const list = $('dashboardLatestList');
-            if (failed) list.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'Activity appears once the server responds.' }));
-            else if (ready && !total) list.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'No activity yet.' }));
-            else if (ready) {
-                const ts = a => (parseDate(a.last_updated) || parseDate(a.applied_date) || new Date(0)).getTime();
-                list.replaceChildren(...[...s.apps].sort((a, b) => ts(b) - ts(a)).slice(0, 6).map(activityItem));
+            const list = $('dashboardLatestList'), quiet = $('quietList');
+            if (failed) {
+                list.replaceChildren(mutedItem('Activity appears once the server responds.'));
+                quiet.replaceChildren(mutedItem('Appears once the server responds.'));
+            } else if (ready && listKey !== s.syncedAt) {   // rebuild on new data only, so focus survives
+                listKey = s.syncedAt;
+                const latest = [...s.apps].sort((a, b) => lastTouched(b) - lastTouched(a)).slice(0, 6).map(activityItem);
+                list.replaceChildren(...(latest.length ? latest : [mutedItem('No activity yet.')]));
+                const silent = s.apps.filter(isStale).sort((a, b) => lastTouched(a) - lastTouched(b)).slice(0, 5).map(app => {
+                    const item = activityItem(app);
+                    item.querySelector('time').textContent = plural(Math.floor(daysSince(app.last_updated || app.applied_date)), 'day');
+                    return item;
+                });
+                quiet.replaceChildren(...(silent.length ? silent : [mutedItem('Nothing has been silent for 14 days or more.')]));
             }
 
             const open = c.Applied + c.Assessment;
@@ -640,24 +663,40 @@
             const note = $('chartNote');
             if (typeof Chart === 'undefined') { note.textContent = 'Loading charts…'; setTimeout(() => renderInsights(store.get()), 300); return; }
             if (!s.apps.length) { note.textContent = s.load === 'ready' ? 'Charts appear once applications are tracked.' : ''; return; }
-            note.textContent = '';
             const key = `${s.syncedAt}|${s.rangeDays}`;
             if (key === chartKey) return;
             chartKey = key;
+            note.textContent = '';
 
             const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-            Chart.defaults.font.family = css('--font-body');
+            Chart.defaults.font.family = css('--font');
+            Chart.defaults.font.size = 13;
             Chart.defaults.color = css('--ink-3');
             const noMotion = matchMedia('(prefers-reduced-motion: reduce)').matches ? false : undefined;
-            const axes = { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: css('--rule') } }, x: { grid: { display: false } } };
+            const base = { responsive: true, maintainAspectRatio: false, animation: noMotion };
+            const baseline = { color: css('--rule-strong') };
             Object.values(charts).forEach(c => c.destroy());
 
             const c = countBy(s.apps);
+            // Count at the end of each bar, so the value never depends on hover.
+            const barValues = {
+                id: 'barValues',
+                afterDatasetsDraw(chart) {
+                    const { ctx } = chart;
+                    ctx.save();
+                    ctx.fillStyle = css('--ink');
+                    ctx.font = `700 14px ${css('--font-mono')}`;
+                    ctx.textBaseline = 'middle';
+                    chart.getDatasetMeta(0).data.forEach((bar, i) => ctx.fillText(chart.data.datasets[0].data[i], bar.x + 8, bar.y));
+                    ctx.restore();
+                },
+            };
             $('statusChart').setAttribute('aria-label', 'Applications by status: ' + STATUSES.map(st => `${st} ${c[st]}`).join(', '));
             charts.status = new Chart($('statusChart'), {
                 type: 'bar',
-                data: { labels: STATUSES, datasets: [{ data: STATUSES.map(st => c[st]), backgroundColor: STATUSES.map(st => css(`--${st.toLowerCase()}`)), borderRadius: 2, maxBarThickness: 40 }] },
-                options: { responsive: true, maintainAspectRatio: false, animation: noMotion, plugins: { legend: { display: false } }, scales: axes },
+                data: { labels: STATUSES, datasets: [{ data: STATUSES.map(st => c[st]), backgroundColor: STATUSES.map(st => css(`--${st.toLowerCase()}`)), borderRadius: { topRight: 4, bottomRight: 4 }, maxBarThickness: 26 }] },
+                options: { ...base, indexAxis: 'y', layout: { padding: { right: 36 } }, plugins: { legend: { display: false } }, scales: { x: { display: false, beginAtZero: true }, y: { grid: { display: false }, border: baseline, ticks: { color: css('--ink'), font: { weight: 700 } } } } },
+                plugins: [barValues],
             });
 
             const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -666,11 +705,14 @@
             s.apps.forEach(a => { const d = parseDate(a.applied_date); if (d && buckets.has(dayKey(d))) buckets.set(dayKey(d), buckets.get(dayKey(d)) + 1); });
             const values = [...buckets.values()];
             $('velocityChart').setAttribute('aria-label', `${plural(values.reduce((x, y) => x + y, 0), 'application')} sent in the last ${s.rangeDays} days`);
-            const ink = css('--accent');
+            if (!values.some(Boolean)) note.textContent = `No applications sent in the last ${s.rangeDays} days.`;
             charts.velocity = new Chart($('velocityChart'), {
                 type: 'bar',
-                data: { labels, datasets: [{ data: values, backgroundColor: ink, borderRadius: 1, maxBarThickness: 18 }] },
-                options: { responsive: true, maintainAspectRatio: false, animation: noMotion, plugins: { legend: { display: false } }, scales: { ...axes, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } } },
+                data: { labels, datasets: [{ data: values, backgroundColor: css('--accent'), borderRadius: { topLeft: 3, topRight: 3 }, maxBarThickness: 18 }] },
+                options: { ...base, plugins: { legend: { display: false } }, scales: {
+                    y: { beginAtZero: true, suggestedMax: 4, ticks: { precision: 0 }, border: { display: false }, grid: { color: css('--rule') } },
+                    x: { grid: { display: false }, border: baseline, ticks: { maxTicksLimit: 7, maxRotation: 0 } },
+                } },
             });
         }
 
@@ -779,6 +821,13 @@
                     Object.assign(document.createElement('p'), { textContent: 'The Gmail connection may need signing in again. Check the server log for details.' }));
             }
         });
+
+        // Charts read their colours and font from CSS, so redraw when either changes.
+        const redrawCharts = () => { chartKey = ''; renderInsights(store.get()); };
+        matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawCharts);
+        document.fonts.ready.then(redrawCharts);
+        // The route line draws once; without this it would replay on every return to the overview.
+        setTimeout(() => $('pipelineLegend').classList.remove('draw'), 1500);
 
         // ================= Start =================
         const params = new URLSearchParams(location.search);

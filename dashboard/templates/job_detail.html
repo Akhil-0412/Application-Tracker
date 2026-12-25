@@ -10,7 +10,7 @@
     </div>
 </section>
 {% else %}
-<section class="view-section" aria-labelledby="hJob" data-listing="{{ listing.id }}" id="jobRoot"
+<section class="view-section job-layout" aria-labelledby="hJob" data-listing="{{ listing.id }}" id="jobRoot"
          data-run="{{ run.run_id if run else '' }}">
     <header class="view-header">
         <p><a class="back-link" href="{{ url_for('jobs') }}"><svg aria-hidden="true" viewBox="0 0 12 20" width="12" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 2 10l8 8"/></svg>Jobs</a></p>
@@ -19,11 +19,17 @@
         <p class="view-sub">{% if listing.location %}{{ listing.location }}, {% endif %}posted <time>{{ listing.ago }}</time>, via {{ listing.source }}</p>
         <p class="job-head-row">
             <span class="badge gate gate--{{ listing.gate }}"><span class="gate-icon" aria-hidden="true"></span>{{ {'pass': 'Pass', 'review': 'Review', 'reject': 'Reject'}.get(listing.gate, listing.gate) }}</span>
-            {% if listing.url_ok %}<a class="btn btn--quiet" href="{{ listing.apply_url }}" target="_blank" rel="noopener noreferrer">Open apply link<span class="visually-hidden"> (opens in new tab)</span></a>{% endif %}
         </p>
         {% if listing.gate_reasons %}<ul class="reasons">{% for r in listing.gate_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
     </header>
 
+    {% set flagged = 0 %}
+    {% if questions %}
+    {% set ns = namespace(n=0) %}
+    {% for q in questions %}{% if q.needs_review or (q.category or 'custom') in always_review %}{% set ns.n = ns.n + 1 %}{% endif %}{% endfor %}
+    {% set flagged = ns.n %}
+    {% endif %}
+    <aside class="job-side">
     <section aria-labelledby="hActions">
         <h2 class="section-title" id="hActions">Actions</h2>
         <div class="job-actions">
@@ -36,7 +42,17 @@
             <button type="button" class="btn btn--quiet" data-act="dry-run">Dry run</button>
         </div>
         <p id="result" class="job-result" role="status" aria-live="polite"></p>
+        {% if listing.url_ok %}<a class="btn btn--quiet apply-link" href="{{ listing.apply_url }}" target="_blank" rel="noopener noreferrer">Open apply link<span class="visually-hidden"> (opens in new tab)</span></a>{% endif %}
     </section>
+    <nav class="jump" aria-label="On this page">
+        <a href="#hMatch">Resume match</a>
+        <a href="#hQ">Dry-run answers</a>
+        {% if questions %}<a class="review-count{% if flagged %} review-count--some{% endif %}" href="#hQ">{{ flagged }} answer{{ ' needs' if flagged == 1 else 's need' }} review</a>{% endif %}
+        <a href="#hJD">Job description</a>
+    </nav>
+    </aside>
+
+    <div class="job-main">
 
     <section aria-labelledby="hMatch">
         <h2 class="section-title" id="hMatch">Resume match</h2>
@@ -51,7 +67,7 @@
                 {% for e in m.evidence %}
                 <li class="ev ev--{{ 'met' if e.met else 'missing' }}">
                     <span class="ev-mark" aria-hidden="true">{{ '✓' if e.met else '✗' }}</span>
-                    <span><strong>{{ e.requirement }}</strong> <span class="muted">{{ 'met' if e.met else 'missing' }}</span>
+                    <span><strong>{{ e.requirement }}</strong> <span class="ev-state">{{ 'Met' if e.met else 'Missing' }}</span>
                     {% if e.quote %}<blockquote>{{ e.quote }}</blockquote>{% endif %}</span>
                 </li>
                 {% endfor %}
@@ -71,7 +87,7 @@
         {% set states = {
             'dry_run_ready': ('Dry run ready', 'Everything below was filled but nothing was sent. Review each answer, then submit.'),
             'needs_user': ('Needs you', 'The browser stopped and needs your help. Fix it in the open browser window, then run the dry run again.'),
-            'refused': ('Not automated', 'LinkedIn and Indeed are never automated. Apply manually with the link above.'),
+            'refused': ('Not automated', 'LinkedIn and Indeed are never automated. Apply manually with the apply link.'),
             'no_confirmation': ('Submit clicked, no confirmation seen', 'Check your email and the company site before trying again.'),
             'submitted': ('Submitted', 'A confirmation page was seen.'),
             'error': ('Error', 'The run failed.'),
@@ -133,6 +149,7 @@
         <p class="muted">No description was captured for this listing.</p>
         {% endfor %}
     </section>
+    </div>
 </section>
 
 <script>
@@ -186,6 +203,7 @@
             const r = await actions[b.dataset.act]();
             out.textContent = r.msg;
             if (r.reload) setTimeout(() => location.reload(), 1200);
+            else if (b.dataset.act === 'answers') setTimeout(() => { if (out.textContent === r.msg) out.textContent = ''; }, 6000);  // on phones it floats over the form
         } catch (err) {
             out.dataset.tone = 'error'; out.textContent = err.message;
         } finally {
