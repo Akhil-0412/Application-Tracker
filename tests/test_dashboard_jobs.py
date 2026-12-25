@@ -112,7 +112,17 @@ def test_auth(client, monkeypatch):
     monkeypatch.setenv("DASHBOARD_PASSWORD", "pw")
     assert client.get("/jobs").status_code == 401
     assert client.post("/api/jobs/L1/score").status_code == 401
-    assert client.get("/jobs", headers={"Authorization": "Basic " + __import__("base64").b64encode(b"u:pw").decode()}).status_code == 200
+    r = client.get("/jobs")
+    assert "WWW-Authenticate" not in r.headers and 'type="password"' in r.text and "username" not in r.text.lower() and "ML Engineer" not in r.text
+    r = client.post("/login", data={"password": "wrong"})
+    assert r.status_code == 401 and "Set-Cookie" not in r.headers and "isn&#39;t right" in r.text
+    assert client.post("/login", data={"password": "p\u00e4ss"}).status_code == 401
+    assert client.get("/jobs").status_code == 401
+    r = client.post("/login", data={"password": "pw"})
+    assert r.status_code == 302 and r.headers["Location"] == "/"
+    assert client.get("/jobs").status_code == 200
+    client.set_cookie("session", "forged")
+    assert client.get("/jobs").status_code == 401
 
 
 def test_501_when_modules_missing(client, monkeypatch):
@@ -213,7 +223,6 @@ def test_run_batch_sqlite():
 
 # ---- Resumes page: lists metadata, downloads the PDF as an attachment ----
 PDF = b"%PDF-1.4 fake resume bytes"
-AUTH = {"Authorization": "Basic " + __import__("base64").b64encode(b"u:pw").decode()}
 
 
 @pytest.fixture
@@ -259,7 +268,8 @@ def test_resumes_require_auth(resumes, monkeypatch):
     assert resumes.get("/resumes").status_code == 401
     assert resumes.get("/resumes/ml_engineer_A/download").status_code == 401
     assert resumes.head("/resumes/ml_engineer_A/download").status_code == 401
-    assert resumes.get("/resumes/ml_engineer_A/download", headers=AUTH).status_code == 200
+    resumes.post("/login", data={"password": "pw"})
+    assert resumes.get("/resumes/ml_engineer_A/download").status_code == 200
 
 
 def test_turso_cursor_decodes_blob():
