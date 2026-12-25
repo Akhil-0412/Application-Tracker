@@ -1,0 +1,149 @@
+/* Jobs, job detail and Resumes. Tokens and shared components live in style.css. */
+
+/* ---------- Tabs and site filter ---------- */
+.seg .chip-count { color: var(--ink-3); }
+.site-chips { margin-top: -12px; }
+.site-icon { width: 16px; height: 16px; flex: none; border-radius: 3px; }
+
+/* ---------- The line: each posted-age group is a station ---------- */
+.station { position: relative; padding: 0 0 28px 36px; }
+.station::before { content: ""; position: absolute; left: 8px; top: 12px; bottom: -12px; width: var(--line); background: var(--accent); }
+.station:last-child { padding-bottom: 0; }
+.station:last-child::before { bottom: 0; }
+.station:last-child::after { content: ""; position: absolute; left: 1px; bottom: 0; width: 18px; height: var(--line); background: var(--accent); }
+.age-group { min-height: 24px; margin-bottom: 8px; }
+.age-group::before { content: ""; position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); border: var(--line) solid var(--accent); }
+.age-group .chip-count { color: var(--ink-3); }
+
+.job-rows { list-style: none; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-m); }
+.job-rows > li + li { border-top: 1px solid var(--rule); }
+.job-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "co ago" "role role" "site score";
+    align-items: center; gap: 2px 12px; padding: 10px 12px; color: inherit; text-decoration: none; overflow-wrap: anywhere;
+}
+.job-row:focus-visible { outline-offset: -3px; }
+@media (hover: hover) { .job-row:hover { background: var(--tint); } }
+.jr-company { grid-area: co; justify-self: start; font-weight: 800; }
+.jr-role { grid-area: role; justify-self: start; color: var(--ink-2); line-height: 1.35; }
+.jr-site { grid-area: site; display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-3); }
+.jr-ago { grid-area: ago; justify-self: end; font: 500 13px var(--font); font-variant-numeric: tabular-nums; color: var(--ink-3); white-space: nowrap; }
+.jr-score { grid-area: score; justify-self: end; display: flex; align-items: center; gap: 10px; }
+.jr-score .muted { min-width: 4ch; text-align: right; font: 600 13px var(--font-mono); color: var(--ink); white-space: nowrap; }
+.jr-score .score-bar:not([class*="score-bar--"]) + .muted { color: var(--ink-3); }
+
+/* ---------- Score: a short line with a stop at the 80% threshold ---------- */
+.score-bar { position: relative; display: inline-block; flex: none; width: 72px; height: var(--line); background: var(--rule); vertical-align: middle; }
+.score-bar > span { display: block; height: 100%; }
+.score-bar::after { content: ""; position: absolute; left: 80%; top: -4px; width: 2px; height: 12px; margin-left: -1px; background: var(--ink); }
+.score-bar--good > span { background: var(--offer); }
+.score-bar--ok > span { background: var(--assessment); }
+.score-bar--low > span { background: var(--rejected); }
+
+/* ---------- Job detail ---------- */
+.job-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.job-main, .job-side { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+.job-side { gap: 16px; }
+.job-main > section, .job-side > section { display: flex; flex-direction: column; gap: 12px; }
+.job-layout h2 { scroll-margin-top: 20px; }
+.back-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; text-decoration: none; }
+.job-company { width: fit-content; font-size: 18px; font-weight: 700; color: var(--accent); view-transition-name: vt-company; }
+#hJob { width: fit-content; max-width: 100%; overflow-wrap: anywhere; view-transition-name: vt-title; }
+.job-head-row { margin-top: 8px; }
+.reasons, .plain { padding-left: 20px; max-width: 75ch; }
+.reasons { color: var(--ink-2); }
+
+.gate { --s: var(--offer); }
+.gate--review { --s: var(--assessment); }
+.gate--reject { --s: var(--rejected); }
+.gate-icon { width: 12px; height: 12px; border-radius: 50%; background: currentColor; }
+.gate--review .gate-icon { background: none; border: 3px solid currentColor; }
+.gate--reject .gate-icon { border-radius: 0; }
+
+.job-side > section { padding: 16px; background: var(--surface); border: 1px solid var(--rule); border-top: var(--line) solid var(--accent); border-radius: var(--r-m); }
+.job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.job-actions label { flex-basis: 100%; margin-bottom: -4px; font-size: 14px; font-weight: 700; }
+.job-actions select { flex: 1 1 100%; min-width: 0; }
+.job-actions .btn { flex: 1 1 auto; }
+.job-result { font-weight: 700; overflow-wrap: anywhere; }
+.job-result:empty { margin-top: -12px; }
+.job-result[data-tone="error"] { color: var(--rejected); }
+
+.jump { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.jump a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.jump .review-count { color: var(--ink-2); }
+.jump .review-count--some, .flag-review { color: var(--assessment); }
+.review-count--some::before, .flag-review::before { content: ""; flex: none; width: 9px; height: 9px; margin-right: 8px; background: currentColor; rotate: 45deg; }
+
+.match, .run-state, .confirm, .q { max-width: 80ch; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-m); }
+.match { display: flex; flex-direction: column; gap: 10px; padding: 16px; overflow-wrap: anywhere; }
+.match h3 { font-size: 18px; }
+.match h4 { margin-top: 6px; font-size: 15px; }
+.match-score { font-family: var(--font-mono); }
+.match .score-bar { width: 160px; margin-right: 10px; }
+.evidence { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.ev { display: flex; align-items: flex-start; gap: 10px; }
+.ev-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--offer); color: var(--surface); font-size: 13px; font-weight: 900; }
+.ev--missing .ev-mark { background: none; border: 2px dashed var(--rejected); border-radius: 3px; color: var(--rejected); }
+.ev-state { margin-left: 6px; font-size: 14px; font-weight: 800; color: var(--offer); }
+.ev--missing .ev-state { color: var(--rejected); }
+.ev blockquote { margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--rule-strong); color: var(--ink-3); }
+
+.run-state { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-left: 6px solid var(--unknown); overflow-wrap: anywhere; }
+.run-state--dry_run_ready, .run-state--submitted { border-left-color: var(--offer); }
+.run-state--needs_user, .run-state--no_confirmation, .run-state--running { border-left-color: var(--assessment); }
+.run-state--refused, .run-state--error { border-left-color: var(--rejected); }
+
+.answers { display: flex; flex-direction: column; gap: 12px; }
+.q { min-width: 0; padding: 14px 16px; overflow-wrap: anywhere; }
+.q legend { float: left; width: 100%; font-weight: 800; }
+.q legend + * { clear: left; }
+.q--review { border: 2px solid var(--assessment); border-left-width: 8px; }
+.q-meta { margin: 2px 0 8px; font-size: 14px; color: var(--ink-3); }
+.flag-review { display: inline-block; margin-left: 10px; }
+.flag-review::before { display: inline-block; }
+.q .field { width: 100%; }
+.opts { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.q label, .confirm label { display: inline-flex; align-items: center; min-height: 44px; }
+.answers > .job-actions .btn { flex: 0 1 auto; }
+.confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 16px; border: 2px solid var(--ink); }
+
+.jd { max-width: 72ch; overflow-wrap: anywhere; }
+.jd h3 { font-size: 17px; margin-bottom: 6px; }
+.jd p { margin-bottom: 10px; white-space: pre-line; }
+
+/* ---------- Resumes ---------- */
+.resume-group { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.resume-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+.resume-icon { flex: none; display: inline-flex; color: var(--accent); }
+.resume-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.resume-name { font-weight: 700; overflow-wrap: anywhere; }
+.resume-meta { font-size: 14px; color: var(--ink-3); }
+.resume-row .btn { flex: none; }
+
+/* ---------- Wide screens ---------- */
+@media (min-width: 1080px) {
+    .job-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 7.5rem 4.5rem 8.5rem; grid-template-areas: "co role site ago score"; gap: 14px; padding: 10px 16px; }
+    .job-layout { grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "head head" "main side"; column-gap: 40px; }
+    .job-layout > .view-header { grid-area: head; }
+    .job-main { grid-area: main; }
+    .job-side { grid-area: side; position: sticky; top: 20px; align-self: start; }
+    .jump { flex-direction: column; }
+    .jump a { min-height: 36px; }
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 760px) {
+    .station { padding-left: 28px; }
+    .seg { align-self: stretch; }
+    .seg .seg-item { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 0; padding: 4px 2px; font-size: 13px; text-align: center; }
+    .site-chips { flex-wrap: nowrap; overflow-x: auto; margin-top: -18px; padding: 7px; scrollbar-width: none; }
+    .site-chips .chip { flex: none; }
+    .resume-row { flex-wrap: wrap; }
+    .resume-row .btn { flex-basis: 100%; }
+    /* Saving or submitting happens far below the actions: keep the result on screen */
+    .job-result:not(:empty) {
+        position: fixed; z-index: 90; left: 12px; right: 12px; bottom: calc(72px + var(--safe-b));
+        padding: 12px 16px; border-radius: var(--r-s); background: var(--sign); color: var(--sign-ink);
+    }
+    .job-result[data-tone="error"]:not(:empty) { border: 2px solid #FF8F85; }
+}
