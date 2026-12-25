@@ -4,9 +4,11 @@ Run with: python -m dashboard.app
 Or: python dashboard/app.py
 """
 
+import hashlib
 import hmac
 import os
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 # Add parent directory to path for imports
@@ -14,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import io
 
-from flask import Flask, Response, render_template, jsonify, request, send_file
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, session, url_for
 from src.db_client import DBClient
 from src.junk_filter import JunkFilter
 from src.status_tracker import StatusTracker
@@ -28,18 +30,40 @@ app = Flask(
     static_folder=str(Path(__file__).parent / "static"),
     static_url_path="/static"
 )
+# Signs the login cookie. The Turso token keeps it unguessable; changing the password signs everyone out.
+app.secret_key = hashlib.sha256(
+    f"login:{os.environ.get('DASHBOARD_PASSWORD')}:{os.environ.get('TURSO_AUTH_TOKEN')}".encode()
+).digest()
+app.config.update(
+    SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")),  # local runs use plain http
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+)
 
 
 @app.before_request
 def require_password():
-    """HTTP Basic auth on every route when DASHBOARD_PASSWORD is set (any username)."""
+    """Show the password page on every route until signed in, when DASHBOARD_PASSWORD is set."""
+    if not os.environ.get("DASHBOARD_PASSWORD") or session.get("signed_in") or request.endpoint in ("login", "static"):
+        return None
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Signed out. Reload the page to sign in."}), 401
+    return render_template("login.html"), 401
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    """Password-only sign in; the cookie lasts 30 days."""
     password = os.environ.get("DASHBOARD_PASSWORD")
-    if not password:
-        return None
-    auth = request.authorization
-    if auth and hmac.compare_digest(auth.password or "", password):
-        return None
-    return Response("Login required", 401, {"WWW-Authenticate": 'Basic realm="Application Tracker"'})
+    if not password or session.get("signed_in"):
+        return redirect(url_for("index"))
+    if request.method == "GET":
+        return render_template("login.html")
+    if not hmac.compare_digest(request.form.get("password", "").encode(), password.encode()):
+        return render_template("login.html", error="That password isn't right. Try again."), 401
+    session.permanent = True
+    session["signed_in"] = True
+    return redirect(url_for("index"))
 
 # Initialize clients once
 db = None

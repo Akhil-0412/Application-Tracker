@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <title>Application Tracker</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;700;800&display=swap">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login">
+    <main>
+        <svg aria-hidden="true" viewBox="0 0 30 30" width="56" height="56" fill="none"><path d="M4 23h7L21 7h5" stroke="#FFC93C" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="23" r="3.5" fill="#101A33" stroke="#fff" stroke-width="2.5"/><circle cx="24" cy="7" r="3.5" fill="#101A33" stroke="#fff" stroke-width="2.5"/></svg>
+        <h1>Application tracker</h1>
+        <form method="post" action="{{ url_for('login') }}">
+            <label for="password">Password</label>
+            <input class="field" id="password" name="password" type="password" autocomplete="current-password" required autofocus{% if error %} aria-invalid="true" aria-describedby="error"{% endif %}>
+            {% if error %}<p id="error" role="alert">{{ error }}</p>{% endif %}
+            <button class="btn" type="submit">Open</button>
+        </form>
+    </main>
+</body>
+</html>

@@ -261,3 +261,15 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; accent-
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
     @view-transition { navigation: none; }
 }
+
+/* Password page: the navigation sign, full screen */
+.login { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #101A33; color: #FFFFFF; }
+.login main { width: 100%; max-width: 320px; }
+.login h1 { margin: 16px 0 28px; font-size: 30px; font-weight: 800; }
+.login form { display: grid; gap: 10px; }
+.login label { font-weight: 700; }
+.login .field { min-height: 48px; font-size: 16px; }
+.login .btn { min-height: 48px; background: #FFC93C; border-color: #FFC93C; color: #101A33; }
+.login .btn:hover { background: #FFD76B; }
+.login [role="alert"] { color: #FFB4AC; font-weight: 700; }
+.login :focus-visible { outline-color: #FFC93C; }
